@@ -51,13 +51,8 @@ A type that is `Identifiable` with a *stored* `id` property is uniquely referenc
 - Saving a value whose id is already stored updates and replaces the existing saved value
 - Identified values are *uniqued*
 
-## Behavior
-
-- Each `save` and `delete` is one transaction; if any part fails, nothing changes.
-- `fetchAll` returns every stored value of a type, including ones saved only as part of another value.
-- Deleting a value another value requires (a non-optional reference) throws.
-- Existing databases are migrated on open when the change is safe: new tables, new optional columns, dropped columns. Anything else throws `StoreError.incompatibleTable`.
-
 ## Caveats
 
 - Simple migrations: optional fields can be added, and non-`id` fields may be removed. Just about everything else is an error
+- Deletion logic may change
+    - if you delete an `Identifiable` object that is referenced by another type, should that deletion A) fail, because the other object requires it (current behavior) or B) also delete the other object?
