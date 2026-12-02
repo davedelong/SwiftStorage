@@ -50,6 +50,12 @@ internal struct ValueFetcher {
         return try ids.map { try construct(type, id: $0) }
     }
 
+    /// The stored values of `type` with these ids, in the order given.
+    mutating func fetch(_ type: TypeDescriptor, ids: Array<SQLiteValue>) throws -> Array<Any> {
+        _ = try load(type, ids: ids)
+        return try ids.map { try construct(type, id: $0) }
+    }
+
     // MARK: - Reading rows
 
     /// Reads the rows of `type` (all of them, or just `ids`), plus everything they reference that isn't read yet.

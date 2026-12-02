@@ -116,6 +116,45 @@ public actor Store {
         }
     }
     
+    /// The stored values of `type` that `filter` matches, in the same order as `fetchAll`.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self) { $0.age >= 18 && $0.nickname == nil }
+    /// ```
+    ///
+    /// The filter may only name stored primitive properties of `type`; anything else throws.
+    /// Comparisons follow Swift: `nil == nil` matches, `nil != 5` matches, and string matching is case-sensitive.
+    nonisolated public func fetch<T>(_ type: T.Type = T.self, where filter: (Base<T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
+        let built = filter(Base())
+        return try await fetch(type, matching: built)
+    }
+
+    /// The stored values of `type` that `filter` matches.
+    public func fetch<T>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> sending Array<T> {
+        let descriptor = TypeDescriptor.for(type)
+        guard let table = schema.directTable(for: descriptor.id) else { throw .typeNotPartOfSchema(type) }
+        let compiled = try FilterCompiler.compile(filter, schema: schema)
+
+        do {
+            var select = Select.star(from: table.tableName)
+            select.resultColumns = [.expression(expression: .columnName(nil, table.tableName, "id"))]
+            select.where = compiled.condition
+            select.orderBy = OrderBy(terms: [OrderingTerm(expression: .columnName(nil, table.tableName, "rowid"))])
+            let sql = try select.sql()
+
+            let values = try connection.transaction(deferred: true) { executor in
+                let ids = try executor.query(sql, compiled.bindings).compactMap(\.first)
+                var fetcher = ValueFetcher(schema: schema, executor: executor)
+                return try fetcher.fetch(descriptor, ids: ids)
+            }
+            // see fetchAll: freshly built values share nothing with the store
+            nonisolated(unsafe) let fetched = values.map { $0 as! T }
+            return fetched
+        } catch {
+            throw .init(error)
+        }
+    }
+    
     /// Deletes each value's row, along with its collections and any non-Identifiable values it holds,
     /// in a single transaction. A value that isn't stored is ignored.
     ///

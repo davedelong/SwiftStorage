@@ -24,6 +24,13 @@ public enum StoreError: Error {
     /// A value can't be deleted, e.g. because another stored value requires it.
     case cannotDelete(_ type: any Any.Type, reason: String)
     
+    /// A filter names a property that isn't one of the type's stored fields, such as a computed property.
+    case unknownKeyPath(_ type: any Any.Type, AnyKeyPath)
+    /// A filter names a stored field that can't be filtered on, such as a collection or relationship.
+    case unsupportedKeyPath(_ type: any Any.Type, field: String, reason: String)
+    /// A filter compares against a value that has no stored form.
+    case unsupportedValue(_ type: any Any.Type)
+    
     case unknown(any Error)
     
     internal init(_ error: any Error) {
