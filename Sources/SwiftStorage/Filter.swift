@@ -143,6 +143,28 @@ public struct Filter<T>: Sendable {
 
 }
 
+// MARK: - Bool properties
+//
+// A Bool property stands for itself, as in `{ $0.isActive }`. Only a non-optional one: Swift doesn't treat a Bool? as a condition.
+
+extension Filter {
+    /// Matches values whose Bool property is true.
+    public init(_ matcher: Matcher<T, Bool>) {
+        self = matcher == true
+    }
+}
+
+extension Matcher where V == Bool {
+    public static prefix func ! (rhs: Self) -> Filter<T> { rhs == false }
+
+    public static func && (lhs: Self, rhs: Self) -> Filter<T> { Filter(lhs) && Filter(rhs) }
+    public static func && (lhs: Self, rhs: Filter<T>) -> Filter<T> { Filter(lhs) && rhs }
+    public static func && (lhs: Filter<T>, rhs: Self) -> Filter<T> { lhs && Filter(rhs) }
+    public static func || (lhs: Self, rhs: Self) -> Filter<T> { Filter(lhs) || Filter(rhs) }
+    public static func || (lhs: Self, rhs: Filter<T>) -> Filter<T> { Filter(lhs) || rhs }
+    public static func || (lhs: Filter<T>, rhs: Self) -> Filter<T> { lhs || Filter(rhs) }
+}
+
 // MARK: - Captured filters
 
 /// A filter as written, independent of any schema. `FilterCompiler` turns it into SQL.
@@ -734,6 +756,10 @@ extension Matcher {
         Filter(.quantified(operand, quantifier, predicate(Matcher<E, E>()).node))
     }
 
+    fileprivate func quantified<E>(_ quantifier: Quantifier, _ predicate: (Matcher<E, E>) -> Matcher<E, Bool>) -> Filter<T> {
+        quantified(quantifier) { Filter(predicate($0)) }
+    }
+
     fileprivate func containing<E>(_ element: E) -> Filter<T> {
         Filter(.quantified(operand, .any, .compare(.path([]), .equal, FilterOperand(element))))
     }
@@ -747,35 +773,43 @@ extension Matcher {
     /// try await store.fetch(Person.self) { $0.pets.contains { $0.age > 3 } }
     /// ```
     public func contains<E>(where predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> where V == Array<E> { quantified(.any, predicate) }
+    public func contains<E>(where predicate: (Matcher<E, E>) -> Matcher<E, Bool>) -> Filter<T> where V == Array<E> { quantified(.any, predicate) }
 
     /// Matches values whose array's elements all match `predicate`; an empty array always matches.
     public func allSatisfy<E>(_ predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> where V == Array<E> { quantified(.all, predicate) }
+    public func allSatisfy<E>(_ predicate: (Matcher<E, E>) -> Matcher<E, Bool>) -> Filter<T> where V == Array<E> { quantified(.all, predicate) }
 
     /// Matches values whose set has this element.
     public func contains<E>(_ element: E) -> Filter<T> where V == Set<E> { containing(element) }
 
     /// Matches values whose set has an element matching `predicate`; an empty set never matches.
     public func contains<E>(where predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> where V == Set<E> { quantified(.any, predicate) }
+    public func contains<E>(where predicate: (Matcher<E, E>) -> Matcher<E, Bool>) -> Filter<T> where V == Set<E> { quantified(.any, predicate) }
 
     /// Matches values whose set's elements all match `predicate`; an empty set always matches.
     public func allSatisfy<E>(_ predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> where V == Set<E> { quantified(.all, predicate) }
+    public func allSatisfy<E>(_ predicate: (Matcher<E, E>) -> Matcher<E, Bool>) -> Filter<T> where V == Set<E> { quantified(.all, predicate) }
 
     /// Matches values whose dictionary has this key.
     public func contains<K, W>(_ key: K) -> Filter<T> where V == Dictionary<K, W>.Keys { containing(key) }
 
     /// Matches values whose dictionary has a key matching `predicate`.
     public func contains<K, W>(where predicate: (Matcher<K, K>) -> Filter<K>) -> Filter<T> where V == Dictionary<K, W>.Keys { quantified(.any, predicate) }
+    public func contains<K, W>(where predicate: (Matcher<K, K>) -> Matcher<K, Bool>) -> Filter<T> where V == Dictionary<K, W>.Keys { quantified(.any, predicate) }
 
     /// Matches values whose dictionary's keys all match `predicate`; an empty dictionary always matches.
     public func allSatisfy<K, W>(_ predicate: (Matcher<K, K>) -> Filter<K>) -> Filter<T> where V == Dictionary<K, W>.Keys { quantified(.all, predicate) }
+    public func allSatisfy<K, W>(_ predicate: (Matcher<K, K>) -> Matcher<K, Bool>) -> Filter<T> where V == Dictionary<K, W>.Keys { quantified(.all, predicate) }
 
     /// Matches values whose dictionary has this value under some key.
     public func contains<K, W>(_ value: W) -> Filter<T> where V == Dictionary<K, W>.Values { containing(value) }
 
     /// Matches values whose dictionary has a value matching `predicate`.
     public func contains<K, W>(where predicate: (Matcher<W, W>) -> Filter<W>) -> Filter<T> where V == Dictionary<K, W>.Values { quantified(.any, predicate) }
+    public func contains<K, W>(where predicate: (Matcher<W, W>) -> Matcher<W, Bool>) -> Filter<T> where V == Dictionary<K, W>.Values { quantified(.any, predicate) }
 
     /// Matches values whose dictionary's values all match `predicate`; an empty dictionary always matches.
     public func allSatisfy<K, W>(_ predicate: (Matcher<W, W>) -> Filter<W>) -> Filter<T> where V == Dictionary<K, W>.Values { quantified(.all, predicate) }
+    public func allSatisfy<K, W>(_ predicate: (Matcher<W, W>) -> Matcher<W, Bool>) -> Filter<T> where V == Dictionary<K, W>.Values { quantified(.all, predicate) }
 
 }

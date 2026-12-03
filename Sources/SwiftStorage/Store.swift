@@ -131,6 +131,16 @@ public actor Store {
         return try await fetch(type, matching: built)
     }
 
+    /// The stored values of `type` whose Bool property is true.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self) { $0.isActive }
+    /// ```
+    nonisolated public func fetch<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> sending Array<T> {
+        let built = Filter(filter(Matcher()))
+        return try await fetch(type, matching: built)
+    }
+
     /// The stored values of `type` that `filter` matches.
     public func fetch<T>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> sending Array<T> {
         let descriptor = TypeDescriptor.for(type)

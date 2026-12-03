@@ -613,6 +613,47 @@ struct FilterTests {
         #expect(try await names(store) { !($0.age < 18 && $0.isAdmin == false) } == ["Ada", "cy", "Dee Dee"])
     }
 
+    // MARK: - Bool properties
+
+    @Test
+    func aBoolPropertyIsTrue() throws {
+        let filter = SwiftStorage.Filter(Matcher<FilterPerson, FilterPerson>().isAdmin)
+        guard case .compare(.path, .equal, .value(.integer(1))) = filter.node else { Issue.record("got \(filter.node)"); return }
+        let (sql, bindings) = try sql { SwiftStorage.Filter($0.isAdmin) }
+        #expect(sql == "Q_FilterPerson.isAdmin IS ?1")
+        #expect(bindings == [.integer(1)])
+    }
+
+    @Test
+    func aNegatedBoolPropertyIsFalse() throws {
+        let (sql, bindings) = try sql { !$0.isAdmin }
+        #expect(sql == "Q_FilterPerson.isAdmin IS ?1")
+        #expect(bindings == [.integer(0)])
+    }
+
+    @Test
+    func boolPropertiesCombineWithFilters() {
+        let p = Matcher<FilterPerson, FilterPerson>()
+        #expect(shape((p.isAdmin && p.age > 1).node) == "and(cmp, cmp)")
+        #expect(shape((p.age > 1 && p.isAdmin).node) == "and(cmp, cmp)")
+        #expect(shape((p.isAdmin && p.isAdmin).node) == "and(cmp, cmp)")
+        #expect(shape((p.isAdmin || p.age > 1).node) == "or(cmp, cmp)")
+        #expect(shape((p.age > 1 || p.isAdmin).node) == "or(cmp, cmp)")
+        #expect(shape((p.isAdmin || p.isAdmin).node) == "or(cmp, cmp)")
+        #expect(shape((p.isAdmin && p.age > 1 || !p.isAdmin).node) == "or(and(cmp, cmp), cmp)")
+    }
+
+    @Test
+    func fetchingByABoolProperty() async throws {
+        let store = try await people()
+        #expect(try await store.fetch(FilterPerson.self) { $0.isAdmin }.map(\.name) == ["Ada", "Dee Dee"])
+        #expect(try await names(store) { !$0.isAdmin } == ["Bob", "cy"])
+        #expect(try await names(store) { $0.isAdmin && $0.age > 20 } == ["Ada"])
+        #expect(try await names(store) { $0.age > 50 || $0.isAdmin } == ["Ada", "cy", "Dee Dee"])
+        #expect(try await names(store) { !($0.isAdmin && $0.age > 20) } == ["Bob", "cy", "Dee Dee"])
+        #expect(try await names(store) { $0.isAdmin || !$0.isAdmin } == ["Ada", "Bob", "cy", "Dee Dee"])
+    }
+
     // MARK: - Membership
 
     @Test

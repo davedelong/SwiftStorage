@@ -789,6 +789,20 @@ struct RelationshipFilterTests {
         #expect(found == ["Cat"])
     }
 
+    // MARK: - Bool properties
+
+    @Test
+    func boolPropertiesOfElements() async throws {
+        let some = try await names({ $0.toysByRoom.values.contains { $0.squeaks } }, swift: { $0.toysByRoom.values.contains { $0.squeaks } })
+        #expect(some == ["Ann", "Dan"])
+        let every = try await names({ $0.toysByRoom.values.allSatisfy { $0.squeaks } }, swift: { $0.toysByRoom.values.allSatisfy { $0.squeaks } })
+        #expect(every == ["Ann", "Ben", "Dan"])
+        let nested = try await names({ $0.pets.contains { $0.toys.contains { $0.squeaks } } }, swift: { $0.pets.contains { $0.toys.contains { $0.squeaks } } })
+        #expect(nested == ["Ann", "Dan"])
+        let negated = try await names({ $0.pets.contains { $0.toys.contains { !$0.squeaks } } }, swift: { $0.pets.contains { $0.toys.contains { !$0.squeaks } } })
+        #expect(negated == ["Cat", "Dan"])
+    }
+
     // MARK: - Errors
 
     @Test
