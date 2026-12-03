@@ -45,6 +45,7 @@ struct RelPerson: Identifiable, Equatable {
     let tags: Array<String>
     let moods: Set<RelMood>
     let scores: Dictionary<String, Int>
+    let toysByRoom: Dictionary<String, RelToy>
 }
 
 private let ball = RelToy(name: "ball", squeaks: true)
@@ -58,13 +59,16 @@ private let bo = RelPet(id: 4, name: "Bo", age: 1, nickname: nil, favoriteToy: r
 private let zed = RelPet(id: 5, name: "Zed", age: 9, nickname: "Z", favoriteToy: stick, toys: [ball, stick])
 
 private let ann = RelPerson(id: 1, name: "Ann", age: 30, address: RelAddress(city: "Portland", zip: "97201"),
-                            pet: rex, pets: [rex, tom], tags: ["swift", "rust"], moods: [.happy], scores: ["math": 90])
+                            pet: rex, pets: [rex, tom], tags: ["swift", "rust"], moods: [.happy], scores: ["math": 90],
+                            toysByRoom: ["den": ball])
 private let ben = RelPerson(id: 2, name: "Ben", age: 17, address: RelAddress(city: "Seattle", zip: nil),
-                            pet: nil, pets: [], tags: [], moods: [], scores: [:])
+                            pet: nil, pets: [], tags: [], moods: [], scores: [:], toysByRoom: [:])
 private let cat = RelPerson(id: 3, name: "Cat", age: 45, address: RelAddress(city: "Portland", zip: nil),
-                            pet: max, pets: [max], tags: ["swift"], moods: [.grumpy, .calm], scores: ["math": 70, "art": 95])
+                            pet: max, pets: [max], tags: ["swift"], moods: [.grumpy, .calm], scores: ["math": 70, "art": 95],
+                            toysByRoom: ["den": rope, "yard": stick])
 private let dan = RelPerson(id: 4, name: "Dan", age: 60, address: RelAddress(city: "Boston", zip: "02101"),
-                            pet: bo, pets: [bo, zed], tags: ["go"], moods: [.calm], scores: [:])
+                            pet: bo, pets: [bo, zed], tags: ["go"], moods: [.calm], scores: [:],
+                            toysByRoom: ["yard": ball])
 
 private let everyone = [ann, ben, cat, dan]
 
@@ -161,8 +165,8 @@ struct RelationshipFilterTests {
         guard case .quantified(.path(let path), .any, .compare(.path(let inner), .greater, .value(.integer(3)))) = filter.node else {
             Issue.record("got \(filter.node)"); return
         }
-        #expect(path == [\RelPerson.pets])
-        #expect(inner == [\RelPet.age])
+        #expect(path.keyPaths == [\RelPerson.pets])
+        #expect(inner.keyPaths == [\RelPet.age])
     }
 
     @Test
@@ -186,7 +190,7 @@ struct RelationshipFilterTests {
         guard case .compare(.coalesce(.path(let path), .value(.integer(0))), .greater, _) = filter.node else {
             Issue.record("got \(filter.node)"); return
         }
-        #expect(path == [\RelPerson.pet, \RelPet.age])
+        #expect(path.keyPaths == [\RelPerson.pet, \RelPet.age])
     }
 
     // MARK: - Generated SQL
@@ -653,7 +657,163 @@ struct RelationshipFilterTests {
         #expect(try await store.fetch(RelPet.self) { $0.favoriteToy == rope }.map(\.name) == ["Bo"])
     }
 
+    // MARK: - Dictionaries
+
+    @Test
+    func subscriptCapturesTheKey() {
+        let matcher = Matcher<RelPerson, RelPerson>().scores["math"]
+        guard case .path(let components) = matcher.operand, components.count == 2,
+              case .key(.value(.text("math"))) = components[1] else { Issue.record("got \(matcher.operand)"); return }
+        #expect(matcher.path == [\RelPerson.scores])
+    }
+
+    @Test
+    func aKeyIsALeftJoinOnItsRow() throws {
+        let (from, condition, bindings) = try sql { $0.scores["math"] == 90 }
+        #expect(from == "Q_RelPerson LEFT JOIN Q_RelPerson_scores AS j1 ON j1.owner == Q_RelPerson.id AND j1.\"key\" == ?1")
+        #expect(condition == "j1.value IS ?2")
+        #expect(bindings == [.text("math"), .integer(90)])
+    }
+
+    @Test
+    func eachKeyIsJoinedOnce() throws {
+        let (from, condition, bindings) = try sql { $0.scores["math"] == 50 && $0.scores["art"] != $0.scores["math"] }
+        #expect(from == "Q_RelPerson LEFT JOIN Q_RelPerson_scores AS j1 ON j1.owner == Q_RelPerson.id AND j1.\"key\" == ?1 LEFT JOIN Q_RelPerson_scores AS j2 ON j2.owner == Q_RelPerson.id AND j2.\"key\" == ?3")
+        #expect(condition == "j1.value IS ?2 AND j2.value IS NOT j1.value")
+        #expect(bindings == [.text("math"), .integer(50), .text("art")])
+    }
+
+    @Test
+    func keysAndValuesAreSearchedLikeCollections() throws {
+        let (_, keys, _) = try sql { $0.scores.keys.contains("art") }
+        #expect(keys == "EXISTS ( SELECT 1 FROM Q_RelPerson_scores AS j1 WHERE j1.owner == Q_RelPerson.id AND j1.\"key\" IS ?1 )")
+        let (_, values, _) = try sql { $0.toysByRoom.values.contains { $0.squeaks == true } }
+        #expect(values == "EXISTS ( SELECT 1 FROM Q_RelPerson_toysByRoom AS j1 JOIN Q_RelToy AS t1 ON t1.id == j1.value WHERE j1.owner == Q_RelPerson.id AND t1.squeaks IS ?1 )")
+    }
+
+    @Test
+    func valueForAKey() async throws {
+        let found = try await names({ $0.scores["math"] == 90 }, swift: { $0.scores["math"] == 90 })
+        #expect(found == ["Ann"])
+    }
+
+    @Test
+    func aMissingKeyIsNil() async throws {
+        let missing = try await names({ $0.scores["math"] == nil }, swift: { $0.scores["math"] == nil })
+        #expect(missing == ["Ben", "Dan"])
+        let other = try await names({ $0.scores["math"] != 90 }, swift: { $0.scores["math"] != 90 })
+        #expect(other == ["Ben", "Cat", "Dan"])
+    }
+
+    @Test
+    func aMissingKeyCanBeDefaulted() async throws {
+        let found = try await names({ ($0.scores["art"] ?? 0) < 50 }, swift: { $0.scores["art", default: 0] < 50 })
+        #expect(found == ["Ann", "Ben", "Dan"])
+    }
+
+    @Test
+    func valueForAKeyInAList() async throws {
+        let found = try await names({ [70, 95].contains($0.scores["math"]) }, swift: { [70, 95].contains($0.scores["math"]) })
+        #expect(found == ["Cat"])
+    }
+
+    @Test
+    func valuesForTwoKeys() async throws {
+        let found = try await names({ ($0.scores["art"] ?? 0) > ($0.scores["math"] ?? 0) },
+                                    swift: { $0.scores["art", default: 0] > $0.scores["math", default: 0] })
+        #expect(found == ["Cat"])
+    }
+
+    @Test
+    func propertyOfAStoredValueForAKey() async throws {
+        let found = try await names({ $0.toysByRoom["den"].name == "rope" }, swift: { $0.toysByRoom["den"]?.name == "rope" })
+        #expect(found == ["Cat"])
+        let missing = try await names({ $0.toysByRoom["den"].squeaks == nil }, swift: { $0.toysByRoom["den"]?.squeaks == nil })
+        #expect(missing == ["Ben", "Dan"])
+    }
+
+    @Test
+    func storedValueForAKeyComparesToAValue() async throws {
+        let found = try await names({ $0.toysByRoom["yard"] == ball }, swift: { $0.toysByRoom["yard"] == ball })
+        #expect(found == ["Dan"])
+        let others = try await names({ $0.toysByRoom["yard"] != ball }, swift: { $0.toysByRoom["yard"] != ball })
+        #expect(others == ["Ann", "Ben", "Cat"])
+    }
+
+    @Test
+    func storedValueForAKeyComparesToNil() async throws {
+        let found = try await names({ $0.toysByRoom["den"] == nil }, swift: { $0.toysByRoom["den"] == nil })
+        #expect(found == ["Ben", "Dan"])
+    }
+
+    @Test
+    func storedValueForAKeyComparesToARelationship() async throws {
+        // Ann's den toy and Rex's favorite are both a squeaky ball; Dan's Bo likes rope but Dan has no den
+        let found = try await names({ $0.toysByRoom["den"] == $0.pet.favoriteToy }, swift: { $0.toysByRoom["den"] == $0.pet?.favoriteToy })
+        #expect(found == ["Ann", "Ben"])
+    }
+
+    @Test
+    func keysContains() async throws {
+        let found = try await names({ $0.scores.keys.contains("art") }, swift: { $0.scores.keys.contains("art") })
+        #expect(found == ["Cat"])
+    }
+
+    @Test
+    func valuesContains() async throws {
+        let found = try await names({ $0.scores.values.contains(90) }, swift: { $0.scores.values.contains(90) })
+        #expect(found == ["Ann"])
+        let toys = try await names({ $0.toysByRoom.values.contains(ball) }, swift: { $0.toysByRoom.values.contains(ball) })
+        #expect(toys == ["Ann", "Dan"])
+    }
+
+    @Test
+    func keysAndValuesContainsWhere() async throws {
+        let keys = try await names({ $0.toysByRoom.keys.contains { $0.hasPrefix("y") } }, swift: { $0.toysByRoom.keys.contains { $0.hasPrefix("y") } })
+        #expect(keys == ["Cat", "Dan"])
+        let values = try await names({ $0.toysByRoom.values.contains { $0.squeaks == false } }, swift: { $0.toysByRoom.values.contains { $0.squeaks == false } })
+        #expect(values == ["Cat"])
+    }
+
+    @Test
+    func valuesAllSatisfy() async throws {
+        let found = try await names({ $0.scores.values.allSatisfy { $0 > 80 } }, swift: { $0.scores.values.allSatisfy { $0 > 80 } })
+        #expect(found == ["Ann", "Ben", "Dan"])
+        let keys = try await names({ $0.scores.keys.allSatisfy { $0 == "math" } }, swift: { $0.scores.keys.allSatisfy { $0 == "math" } })
+        #expect(keys == ["Ann", "Ben", "Dan"])
+    }
+
+    @Test
+    func countOfADictionary() async throws {
+        let found = try await names({ $0.toysByRoom.count == 2 }, swift: { $0.toysByRoom.count == 2 })
+        #expect(found == ["Cat"])
+    }
+
     // MARK: - Errors
+
+    @Test
+    func propertiesOfAPrimitiveValueForAKeyThrow() throws {
+        let error = try compileError { $0.scores["math"].description == "90" }
+        guard case .unsupportedKeyPath(let type, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
+        #expect(ObjectIdentifier(type) == ObjectIdentifier(RelPerson.self))
+        #expect(field == "scores")
+    }
+
+    @Test
+    func storedValuesForAKeyOnlyCompareWithEquality() throws {
+        let error = try compileError { _ in
+            SwiftStorage.Filter<RelPerson>(.compare(.path([.property(\RelPerson.toysByRoom), .key(.value(.text("den")))]), .less, FilterOperand(ball)))
+        }
+        guard case .unsupportedKeyPath? = error else { Issue.record("got \(String(describing: error))"); return }
+    }
+
+    @Test
+    func unstorableKeysThrow() throws {
+        let error = try compileError { _ in
+            SwiftStorage.Filter<RelPerson>(.compare(.path([.property(\RelPerson.scores), .key(.unsupported(TypeDescriptor.for(RelToy.self)))]), .equal, .value(.integer(1))))
+        }
+        guard case .unsupportedValue? = error else { Issue.record("got \(String(describing: error))"); return }
+    }
 
     @Test
     func comparingARelationshipToAPrimitiveThrows() throws {
@@ -732,7 +892,7 @@ struct RelationshipFilterTests {
 
     @Test
     func dictionariesCantBeSearched() throws {
-        let filter = SwiftStorage.Filter<RelPerson>(.quantified(.path([\RelPerson.scores]), .any, .constant(.integer(1))))
+        let filter = SwiftStorage.Filter<RelPerson>(.quantified(.path([.property(\RelPerson.scores)]), .any, .constant(.integer(1))))
         let error = try compileError { _ in filter }
         guard case .unsupportedKeyPath(_, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(field == "scores")
@@ -740,7 +900,7 @@ struct RelationshipFilterTests {
 
     @Test
     func comparingACompositeElementDirectlyThrows() throws {
-        let filter = SwiftStorage.Filter<RelPerson>(.quantified(.path([\RelPerson.pets]), .any, .compare(.path([]), .equal, .value(.null))))
+        let filter = SwiftStorage.Filter<RelPerson>(.quantified(.path([.property(\RelPerson.pets)]), .any, .compare(.path([]), .equal, .value(.null))))
         let error = try compileError { _ in filter }
         guard case .unsupportedKeyPath(let type, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(ObjectIdentifier(type) == ObjectIdentifier(RelPet.self))

@@ -25,9 +25,9 @@ public struct Matcher<T, V>: Sendable {
         self.operand = operand
     }
 
-    /// One component per property followed.
+    /// The properties followed, leaving out dictionary keys.
     internal var path: Array<AnyKeyPath> {
-        if case .path(let components) = operand { return components }
+        if case .path(let components) = operand { return components.keyPaths }
         return []
     }
 
@@ -46,11 +46,28 @@ public struct Matcher<T, V>: Sendable {
         appending(keyPath)
     }
 
+    /// The value for `key`, or nil when the dictionary has none, like Swift's dictionary subscript.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self) { $0.scores["math"] == 90 }
+    /// ```
+    public subscript<K, W>(key: K) -> Matcher<T, W?> where V == Dictionary<K, W> {
+        appending(.key(FilterOperand(key)))
+    }
+
     private func appending<X>(_ keyPath: AnyKeyPath) -> Matcher<T, X> {
         if case .path(let components) = operand {
-            return Matcher<T, X>(operand: .path(components + [keyPath]))
+            return Matcher<T, X>(operand: .path(components + [.property(keyPath)]))
         }
         return Matcher<T, X>(operand: .member(operand, keyPath))
+    }
+
+    private func appending<X>(_ component: PathComponent) -> Matcher<T, X> {
+        if case .path(let components) = operand {
+            return Matcher<T, X>(operand: .path(components + [component]))
+        }
+        // `??` and the like produce values with nothing stored to look up
+        return Matcher<T, X>(operand: .member(operand, \Self.operand))
     }
 
 }
@@ -162,9 +179,21 @@ internal enum FilterOperator: Sendable, Equatable {
     case contains, hasPrefix, hasSuffix
 }
 
+/// One step of a path: a stored property, or the value for a dictionary key.
+internal enum PathComponent: Sendable {
+    case property(AnyKeyPath)
+    case key(FilterOperand)
+}
+
+extension Array where Element == PathComponent {
+    var keyPaths: Array<AnyKeyPath> {
+        compactMap { if case .property(let keyPath) = $0 { return keyPath } else { return nil } }
+    }
+}
+
 internal indirect enum FilterOperand: Sendable {
-    /// Properties followed from the filter's root, or from a collection's element; empty is the root itself.
-    case path(Array<AnyKeyPath>)
+    /// Steps followed from the filter's root, or from a collection's element; empty is the root itself.
+    case path(Array<PathComponent>)
     // encoded when the filter is written, exactly as saving would encode it
     case value(SQLiteValue)
     /// A value that has no stored form; compiling the filter throws.
@@ -730,5 +759,23 @@ extension Matcher {
 
     /// Matches values whose set's elements all match `predicate`; an empty set always matches.
     public func allSatisfy<E>(_ predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> where V == Set<E> { quantified(.all, predicate) }
+
+    /// Matches values whose dictionary has this key.
+    public func contains<K, W>(_ key: K) -> Filter<T> where V == Dictionary<K, W>.Keys { containing(key) }
+
+    /// Matches values whose dictionary has a key matching `predicate`.
+    public func contains<K, W>(where predicate: (Matcher<K, K>) -> Filter<K>) -> Filter<T> where V == Dictionary<K, W>.Keys { quantified(.any, predicate) }
+
+    /// Matches values whose dictionary's keys all match `predicate`; an empty dictionary always matches.
+    public func allSatisfy<K, W>(_ predicate: (Matcher<K, K>) -> Filter<K>) -> Filter<T> where V == Dictionary<K, W>.Keys { quantified(.all, predicate) }
+
+    /// Matches values whose dictionary has this value under some key.
+    public func contains<K, W>(_ value: W) -> Filter<T> where V == Dictionary<K, W>.Values { containing(value) }
+
+    /// Matches values whose dictionary has a value matching `predicate`.
+    public func contains<K, W>(where predicate: (Matcher<W, W>) -> Filter<W>) -> Filter<T> where V == Dictionary<K, W>.Values { quantified(.any, predicate) }
+
+    /// Matches values whose dictionary's values all match `predicate`; an empty dictionary always matches.
+    public func allSatisfy<K, W>(_ predicate: (Matcher<W, W>) -> Filter<W>) -> Filter<T> where V == Dictionary<K, W>.Values { quantified(.all, predicate) }
 
 }

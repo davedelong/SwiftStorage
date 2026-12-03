@@ -209,6 +209,9 @@ internal protocol SetType: CollectionSizeKeyPaths {
 }
 
 internal protocol DictionaryType: CollectionSizeKeyPaths {
+    /// What a filter records for `keys` and `values`, so the compiler can recognize them.
+    static var keysKeyPath: AnyKeyPath { get }
+    static var valuesKeyPath: AnyKeyPath { get }
     static var keyType: Any.Type { get }
     static var valueType: Any.Type { get }
     static func make(from pairs: Array<(Any, Any)>) -> Any?
@@ -240,6 +243,8 @@ extension Set: SetType {
 extension Dictionary: DictionaryType {
     static var countKeyPath: AnyKeyPath { \Self.count }
     static var isEmptyKeyPath: AnyKeyPath { \Self.isEmpty }
+    static var keysKeyPath: AnyKeyPath { \Self.keys }
+    static var valuesKeyPath: AnyKeyPath { \Self.values }
     static var keyType: Any.Type { Key.self }
     static var valueType: any Any.Type { Value.self }
     static func make(from pairs: Array<(Any, Any)>) -> Any? {
