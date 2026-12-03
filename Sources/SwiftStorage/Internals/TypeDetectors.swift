@@ -189,20 +189,26 @@ func isMultiValue(_ t: any Any.Type) -> Bool {
 }
 
 // The `make` functions build a typed collection from erased elements, returning nil if any element is the wrong type.
+// The key paths are what a filter records for `count` and `isEmpty`, so the compiler can recognize them.
 
-internal protocol ArrayType {
+internal protocol CollectionSizeKeyPaths {
+    static var countKeyPath: AnyKeyPath { get }
+    static var isEmptyKeyPath: AnyKeyPath { get }
+}
+
+internal protocol ArrayType: CollectionSizeKeyPaths {
     static var elementType: Any.Type { get }
     static func make(from elements: Array<Any>) -> Any?
     var anyElements: Array<Any> { get }
 }
 
-internal protocol SetType {
+internal protocol SetType: CollectionSizeKeyPaths {
     static var elementType: Any.Type { get }
     static func make(from elements: Array<Any>) -> Any?
     var anyElements: Array<Any> { get }
 }
 
-internal protocol DictionaryType {
+internal protocol DictionaryType: CollectionSizeKeyPaths {
     static var keyType: Any.Type { get }
     static var valueType: Any.Type { get }
     static func make(from pairs: Array<(Any, Any)>) -> Any?
@@ -210,6 +216,8 @@ internal protocol DictionaryType {
 }
 
 extension Array: ArrayType {
+    static var countKeyPath: AnyKeyPath { \Self.count }
+    static var isEmptyKeyPath: AnyKeyPath { \Self.isEmpty }
     static var elementType: any Any.Type { Element.self }
     static func make(from elements: Array<Any>) -> Any? {
         let typed = elements.compactMap { $0 as? Element }
@@ -219,6 +227,8 @@ extension Array: ArrayType {
 }
 
 extension Set: SetType {
+    static var countKeyPath: AnyKeyPath { \Self.count }
+    static var isEmptyKeyPath: AnyKeyPath { \Self.isEmpty }
     static var elementType: any Any.Type { Element.self }
     static func make(from elements: Array<Any>) -> Any? {
         let typed = elements.compactMap { $0 as? Element }
@@ -228,6 +238,8 @@ extension Set: SetType {
 }
 
 extension Dictionary: DictionaryType {
+    static var countKeyPath: AnyKeyPath { \Self.count }
+    static var isEmptyKeyPath: AnyKeyPath { \Self.isEmpty }
     static var keyType: Any.Type { Key.self }
     static var valueType: any Any.Type { Value.self }
     static func make(from pairs: Array<(Any, Any)>) -> Any? {

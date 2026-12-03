@@ -18,7 +18,7 @@ public struct Base<T> {
     internal init() { }
 
     public subscript<V>(dynamicMember keyPath: KeyPath<T, V>) -> Matcher<T, V> {
-        Matcher(path: [keyPath])
+        Matcher(operand: .path([keyPath]))
     }
 
 }
@@ -26,9 +26,56 @@ public struct Base<T> {
 /// A property of `T` (of type `V`) that a filter compares against.
 ///
 /// It only records the property; whether it can be filtered on is decided when the filter runs against a schema.
+/// Properties of a relationship are reached through it, and an optional relationship makes them optional,
+/// like `?.` does:
+///
+/// ```swift
+/// try await store.fetch(Person.self) { $0.address.city == "Portland" && $0.pet.name == nil }
+/// ```
+@dynamicMemberLookup
 public struct Matcher<T, V>: Sendable {
-    // one component per table hop, so relationships can append to it later
-    internal let path: Array<AnyKeyPath>
+
+    internal let operand: FilterOperand
+
+    internal init(operand: FilterOperand) {
+        self.operand = operand
+    }
+
+    /// One component per property followed.
+    internal var path: Array<AnyKeyPath> {
+        if case .path(let components) = operand { return components }
+        return []
+    }
+
+    // Every V gets this, since the type system can't tell a stored type from a primitive;
+    // following a primitive's property (like `$0.name.count`) throws when the filter runs.
+    public subscript<X>(dynamicMember keyPath: KeyPath<V, X>) -> Matcher<T, X> {
+        appending(keyPath)
+    }
+
+    public subscript<W, X>(dynamicMember keyPath: KeyPath<W, X>) -> Matcher<T, X?> where V == W? {
+        appending(keyPath)
+    }
+
+    // flattens an optional property of an optional relationship, as `?.` would
+    public subscript<W, X>(dynamicMember keyPath: KeyPath<W, X?>) -> Matcher<T, X?> where V == W? {
+        appending(keyPath)
+    }
+
+    private func appending<X>(_ keyPath: AnyKeyPath) -> Matcher<T, X> {
+        if case .path(let components) = operand {
+            return Matcher<T, X>(operand: .path(components + [keyPath]))
+        }
+        return Matcher<T, X>(operand: .member(operand, keyPath))
+    }
+
+}
+
+extension Matcher where V == T {
+    /// A collection element itself, which element filters start from.
+    internal init() {
+        self.init(operand: .path([]))
+    }
 }
 
 /// A condition on values of `T`, built from `Matcher`s and evaluated by the database.
@@ -98,6 +145,8 @@ internal indirect enum FilterNode: Sendable {
     case compare(FilterOperand, FilterOperator, FilterOperand)
     /// The operand is one of the values.
     case member(FilterOperand, Array<FilterOperand>)
+    /// Some or every element of the collection the operand names matches the node, whose paths start at the element.
+    case quantified(FilterOperand, Quantifier, FilterNode)
     case and(Array<FilterNode>)
     case or(Array<FilterNode>)
     case not(FilterNode)
@@ -113,21 +162,30 @@ internal indirect enum FilterNode: Sendable {
     }
 }
 
+internal enum Quantifier: Sendable, Equatable {
+    case any, all
+}
+
 internal enum FilterOperator: Sendable, Equatable {
     case equal, notEqual
     case less, lessOrEqual, greater, greaterOrEqual
     case contains, hasPrefix, hasSuffix
 }
 
-internal enum FilterOperand: Sendable {
+internal indirect enum FilterOperand: Sendable {
+    /// Properties followed from the filter's root, or from a collection's element; empty is the root itself.
     case path(Array<AnyKeyPath>)
     // encoded when the filter is written, exactly as saving would encode it
     case value(SQLiteValue)
     /// A value that has no stored form; compiling the filter throws.
     case unsupported(TypeDescriptor)
+    /// The first operand, or the second where the first is nil.
+    case coalesce(FilterOperand, FilterOperand)
+    /// A property of something that isn't a stored property (like the result of `??`); compiling the filter throws.
+    case member(FilterOperand, AnyKeyPath)
 
     init<T, V>(_ matcher: Matcher<T, V>) {
-        self = .path(matcher.path)
+        self = matcher.operand
     }
 
     init<V>(_ value: V) {
@@ -540,7 +598,7 @@ extension Matcher where V == Data {
 }
 
 // Every optional gets equality, since nil is always storable. The wrapped type isn't constrained, so an optional
-// of something unstorable (like a relationship) compiles here and is rejected when the filter runs.
+// relationship gets it too; comparing one to anything but nil is rejected when the filter runs.
 extension Matcher {
     public static func == <W>(lhs: Self, rhs: W?) -> Filter<T> where V == W? { filter(lhs, .equal, rhs) }
     public static func == <W>(lhs: W?, rhs: Self) -> Filter<T> where V == W? { filter(lhs, .equal, rhs) }
@@ -586,5 +644,60 @@ extension Sequence where Element: Equatable {
     public func contains<T>(_ matcher: Matcher<T, Element?>) -> Filter<T> {
         Filter(.member(.init(matcher), map { FilterOperand($0) }))
     }
+
+}
+
+// MARK: - Optional relationships
+
+extension Matcher {
+
+    /// The property's value, or `defaultValue` where it's nil, like Swift's `??`.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self) { ($0.pet.age ?? 0) > 3 }
+    /// ```
+    public static func ?? <W>(lhs: Self, rhs: W) -> Matcher<T, W> where V == W? {
+        Matcher<T, W>(operand: .coalesce(lhs.operand, FilterOperand(rhs)))
+    }
+
+}
+
+// MARK: - Collections
+//
+// One set of methods per collection type. Elements aren't constrained, so a collection of something unstorable
+// compiles here and is rejected when the filter runs. `count` and `isEmpty` need nothing here: dynamic member
+// lookup already records `\Array<E>.count`, and the compiler recognizes it.
+
+extension Matcher {
+
+    fileprivate func quantified<E>(_ quantifier: Quantifier, _ predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> {
+        Filter(.quantified(operand, quantifier, predicate(Matcher<E, E>()).node))
+    }
+
+    fileprivate func containing<E>(_ element: E) -> Filter<T> {
+        Filter(.quantified(operand, .any, .compare(.path([]), .equal, FilterOperand(element))))
+    }
+
+    /// Matches values whose array has this element.
+    public func contains<E>(_ element: E) -> Filter<T> where V == Array<E> { containing(element) }
+
+    /// Matches values whose array has an element matching `predicate`; an empty array never matches.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self) { $0.pets.contains { $0.age > 3 } }
+    /// ```
+    public func contains<E>(where predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> where V == Array<E> { quantified(.any, predicate) }
+
+    /// Matches values whose array's elements all match `predicate`; an empty array always matches.
+    public func allSatisfy<E>(_ predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> where V == Array<E> { quantified(.all, predicate) }
+
+    /// Matches values whose set has this element.
+    public func contains<E>(_ element: E) -> Filter<T> where V == Set<E> { containing(element) }
+
+    /// Matches values whose set has an element matching `predicate`; an empty set never matches.
+    public func contains<E>(where predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> where V == Set<E> { quantified(.any, predicate) }
+
+    /// Matches values whose set's elements all match `predicate`; an empty set always matches.
+    public func allSatisfy<E>(_ predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> where V == Set<E> { quantified(.all, predicate) }
 
 }

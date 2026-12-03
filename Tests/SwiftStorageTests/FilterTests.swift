@@ -736,6 +736,8 @@ struct FilterTests {
             case .and(let nodes): return "and(" + nodes.map(shape).joined(separator: ", ") + ")"
             case .or(let nodes): return "or(" + nodes.map(shape).joined(separator: ", ") + ")"
             case .not(let inner): return "not(" + shape(inner) + ")"
+            case .quantified(_, .any, let inner): return "any(" + shape(inner) + ")"
+            case .quantified(_, .all, let inner): return "all(" + shape(inner) + ")"
         }
     }
 
@@ -933,18 +935,16 @@ struct FilterTests {
     }
 
     @Test
-    func relationshipsAreUnsupported() throws {
+    func relationshipsCompareOnlyToNil() throws {
         let error = compileError(FilterOwner.self, try Schema(FilterOwner.self)) { uncheckedEqual($0.pet, FilterPet(name: "Rex")) }
         guard case .unsupportedKeyPath(_, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(field == "pet")
     }
 
     @Test
-    func optionalRelationshipsCompileButThrow() throws {
-        // optionals share one generic overload, so the type system can't rule these out
-        let error = compileError(FilterMaybeOwner.self, try Schema(FilterMaybeOwner.self)) { $0.pet == nil }
-        guard case .unsupportedKeyPath(_, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
-        #expect(field == "pet")
+    func optionalRelationshipsCompareToNil() throws {
+        // filtering through relationships is covered in RelationshipFilterTests
+        #expect(compileError(FilterMaybeOwner.self, try Schema(FilterMaybeOwner.self)) { $0.pet == nil } == nil)
     }
 
     @Test

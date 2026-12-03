@@ -122,8 +122,10 @@ public actor Store {
     /// try await store.fetch(Person.self) { $0.age >= 18 && $0.nickname == nil }
     /// ```
     ///
-    /// The filter may only name stored primitive properties of `type`; anything else throws.
-    /// Comparisons follow Swift: `nil == nil` matches, `nil != 5` matches, and string matching is case-sensitive.
+    /// The filter may name stored primitive properties of `type`, follow its relationships to theirs, and search its
+    /// collections with `contains`, `allSatisfy`, `count` and `isEmpty`; anything else throws.
+    /// Comparisons follow Swift: `nil == nil` matches, `nil != 5` matches, a nil relationship's properties are nil,
+    /// and string matching is case-sensitive.
     nonisolated public func fetch<T>(_ type: T.Type = T.self, where filter: (Base<T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
         let built = filter(Base())
         return try await fetch(type, matching: built)
@@ -136,9 +138,8 @@ public actor Store {
         let compiled = try FilterCompiler.compile(filter, schema: schema)
 
         do {
-            var select = Select.star(from: table.tableName)
-            select.resultColumns = [.expression(expression: .columnName(nil, table.tableName, "id"))]
-            select.where = compiled.condition
+            var select = Select(selectCore: .select(resultColumns: [.expression(expression: .columnName(nil, table.tableName, "id"))],
+                                                    source: .from(from: compiled.from, where: compiled.condition)))
             select.orderBy = OrderBy(terms: [OrderingTerm(expression: .columnName(nil, table.tableName, "rowid"))])
             let sql = try select.sql()
 
