@@ -7,22 +7,6 @@
 
 import Foundation
 
-/// The root of a filter: each property of `T` it's asked for becomes a `Matcher` for that property.
-///
-/// ```swift
-/// try await store.fetch(Person.self) { $0.age >= 18 && $0.nickname == nil }
-/// ```
-@dynamicMemberLookup
-public struct Base<T> {
-
-    internal init() { }
-
-    public subscript<V>(dynamicMember keyPath: KeyPath<T, V>) -> Matcher<T, V> {
-        Matcher(operand: .path([keyPath]))
-    }
-
-}
-
 /// A property of `T` (of type `V`) that a filter compares against.
 ///
 /// It only records the property; whether it can be filtered on is decided when the filter runs against a schema.
@@ -72,8 +56,14 @@ public struct Matcher<T, V>: Sendable {
 }
 
 extension Matcher where V == T {
-    /// A collection element itself, which element filters start from.
-    internal init() {
+    /// The root of a filter: `T` itself, whose properties are reached with dynamic member lookup.
+    ///
+    /// ```swift
+    /// let person = Matcher<Person, Person>()
+    /// let adults = person.age >= 18 && person.nickname == nil
+    /// try await store.fetch(Person.self, matching: adults)
+    /// ```
+    public init() {
         self.init(operand: .path([]))
     }
 }

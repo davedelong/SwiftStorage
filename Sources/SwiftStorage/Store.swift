@@ -126,8 +126,8 @@ public actor Store {
     /// collections with `contains`, `allSatisfy`, `count` and `isEmpty`; anything else throws.
     /// Comparisons follow Swift: `nil == nil` matches, `nil != 5` matches, a nil relationship's properties are nil,
     /// and string matching is case-sensitive.
-    nonisolated public func fetch<T>(_ type: T.Type = T.self, where filter: (Base<T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
-        let built = filter(Base())
+    nonisolated public func fetch<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
+        let built = filter(Matcher())
         return try await fetch(type, matching: built)
     }
 
