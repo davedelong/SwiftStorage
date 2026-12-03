@@ -309,9 +309,18 @@ struct FilterTests {
 
     @Test
     func valuesWithNoStoredFormAreMarkedUnsupported() {
-        let filter = uncheckedEqual(FilterPet(name: "Rex"), Matcher<FilterOwner, FilterOwner>().pet)
-        guard case .compare(.unsupported(let type), .equal, .path) = filter.node else { Issue.record("expected unsupported"); return }
+        // a collection has no stored form to compare against, so neither does a value holding one
+        let operand = FilterOperand(FilterTagged(title: "a", tags: ["x"]))
+        guard case .unsupported(let type) = operand else { Issue.record("expected unsupported"); return }
+        #expect(type == TypeDescriptor.for(FilterTagged.self))
+    }
+
+    @Test
+    func storedValuesAreCapturedAsRecords() {
+        let filter = Matcher<FilterOwner, FilterOwner>().pet == FilterPet(name: "Rex")
+        guard case .compare(.path, .equal, .record(let type, .fields(let fields))) = filter.node else { Issue.record("got \(filter.node)"); return }
         #expect(type == TypeDescriptor.for(FilterPet.self))
+        #expect(fields.map(\.0) == ["name"])
     }
 
     // MARK: - Generated SQL
@@ -935,8 +944,10 @@ struct FilterTests {
     }
 
     @Test
-    func relationshipsCompareOnlyToNil() throws {
-        let error = compileError(FilterOwner.self, try Schema(FilterOwner.self)) { uncheckedEqual($0.pet, FilterPet(name: "Rex")) }
+    func relationshipsDontCompareToPrimitives() throws {
+        let error = compileError(FilterOwner.self, try Schema(FilterOwner.self)) {
+            SwiftStorage.Filter(.compare(FilterOperand($0.pet), .equal, .value(.text("Rex"))))
+        }
         guard case .unsupportedKeyPath(_, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(field == "pet")
     }
@@ -949,9 +960,11 @@ struct FilterTests {
 
     @Test
     func valuesWithNoStoredFormThrow() throws {
-        let error = compileError(FilterOwner.self, try Schema(FilterOwner.self)) { uncheckedEqual(FilterPet(name: "Rex"), $0.pet) }
+        let error = compileError(FilterOwner.self, try Schema(FilterOwner.self)) {
+            SwiftStorage.Filter(.compare(FilterOperand(FilterTagged(title: "a", tags: [])), .equal, FilterOperand($0.name)))
+        }
         guard case .unsupportedValue(let type)? = error else { Issue.record("got \(String(describing: error))"); return }
-        #expect(ObjectIdentifier(type) == ObjectIdentifier(FilterPet.self))
+        #expect(ObjectIdentifier(type) == ObjectIdentifier(FilterTagged.self))
     }
 
     @Test

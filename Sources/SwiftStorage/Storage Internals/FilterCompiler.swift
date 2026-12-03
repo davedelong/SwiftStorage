@@ -169,6 +169,7 @@ internal struct FilterCompiler {
                 return !negated
 
             case .compare(let lhs, let op, let rhs):
+                if let related = try relatedComparison(lhs, op, rhs) { return related }
                 let l = try operand(lhs)
                 try requireNilComparison(l, against: rhs)
                 let r = try operand(rhs)
@@ -183,11 +184,167 @@ internal struct FilterCompiler {
         }
     }
 
+    // MARK: - Comparing stored values
+
+    /// One side of a comparison between stored values.
+    private enum Side {
+        /// A to-one relationship of `owner`'s type.
+        case related(owner: Scope, field: TypeDescriptor.Field)
+        /// The collection element a filter starts from, when it's a stored type.
+        case element(Scope)
+        case record(TypeDescriptor, RecordValue)
+    }
+
+    /// The side `operand` is, if it's a stored value; nil for primitives, which compare as usual.
+    private mutating func side(_ operand: FilterOperand) throws(StoreError) -> Side? {
+        switch operand {
+            case .record(let type, let value):
+                return .record(type, value)
+            case .path(let components) where components.isEmpty:
+                let scope = queries[queries.count - 1].root
+                return scope.value == nil ? .element(scope) : nil
+            case .path(let components):
+                guard let relationship = try resolve(components).relationship else { return nil }
+                return .related(owner: relationship.owner, field: relationship.field)
+            default:
+                return nil
+        }
+    }
+
+    /// `==` or `!=` between stored values: Identifiable ones by id, others field by field.
+    /// Returns nil when the comparison is between primitives, or a relationship and nil.
+    private mutating func relatedComparison(_ lhs: FilterOperand, _ op: FilterOperator, _ rhs: FilterOperand) throws(StoreError) -> Expression? {
+        // only look closer when a stored value is involved, so other comparisons keep their errors and their order
+        func isRecord(_ operand: FilterOperand) -> Bool { if case .record = operand { return true } else { return false } }
+        func isPath(_ operand: FilterOperand) -> Bool { if case .path = operand { return true } else { return false } }
+        guard isRecord(lhs) || isRecord(rhs) || (isPath(lhs) && isPath(rhs)) else { return nil }
+
+        guard let l = try side(lhs), let r = try side(rhs) else { return nil }
+        guard op == .equal || op == .notEqual else {
+            throw .unsupportedKeyPath(root.rawType, field: "\(lhs)", reason: "stored values can only be compared with == and !=")
+        }
+        let equal = try matches(l, r)
+        return op == .equal ? equal : !equal
+    }
+
+    private func storedType(of side: Side) -> TypeDescriptor {
+        switch side {
+            case .related(_, let field): return field.type.resolvedTypeDescriptor
+            case .element(let scope): return scope.type
+            case .record(let type, _): return type
+        }
+    }
+
+    /// The id of the row a side refers to; NULL for a nil relationship.
+    private mutating func identity(of side: Side) throws(StoreError) -> Expression {
+        switch side {
+            case .related(let owner, let field): return .columnName(nil, try joinRow(field, of: owner), "value")
+            case .element(let scope): return scope.id
+            case .record(_, .identity(let id)): return bind(id)
+            case .record(let type, .fields):
+                throw .unsupportedValue(type.rawType)
+        }
+    }
+
+    /// Where a side's fields are, and what's NULL when it's a nil relationship.
+    private mutating func target(of side: Side) throws(StoreError) -> (scope: Scope, presence: Expression?) {
+        switch side {
+            case .related(let owner, let field):
+                let row = try joinRow(field, of: owner)
+                return (try hop(field, from: owner), .columnName(nil, row, "value"))
+            case .element(let scope):
+                return (scope, nil)
+            case .record(let type, _):
+                throw .unsupportedValue(type.rawType)
+        }
+    }
+
+    private mutating func matches(_ l: Side, _ r: Side) throws(StoreError) -> Expression {
+        switch (l, r) {
+            case (.record, .record):
+                throw .unsupportedValue(storedType(of: l).rawType)
+
+            case (.record(_, .identity), _), (_, .record(_, .identity)):
+                return .equals(try identity(of: l), negated: false, distinct: false, from: try identity(of: r))
+
+            case (.record(_, .fields(let fields)), let other), (let other, .record(_, .fields(let fields))):
+                let (scope, presence) = try target(of: other)
+                let equal = try matches(scope, fields)
+                // a nil relationship's columns are NULL, which would match a value whose fields are all nil
+                guard let presence else { return equal }
+                return Expression.notNull(presence) && equal
+
+            default:
+                let type = storedType(of: l)
+                if type.isIdentifiable {
+                    return .equals(try identity(of: l), negated: false, distinct: false, from: try identity(of: r))
+                }
+                let (left, leftPresence) = try target(of: l)
+                let (right, rightPresence) = try target(of: r)
+                var equal = try matches(left, right, as: type)
+                for presence in [leftPresence, rightPresence].compactMap({ $0 }) {
+                    equal = Expression.notNull(presence) && equal
+                }
+                // two nil relationships are equal, as two nil optionals are in Swift
+                if let leftPresence, let rightPresence {
+                    let bothNil = Expression.isNull(leftPresence) && Expression.isNull(rightPresence)
+                    equal = bothNil || equal
+                }
+                return equal
+        }
+    }
+
+    /// Every field of the value in `scope` equals the captured one.
+    private mutating func matches(_ scope: Scope, _ fields: Array<(String, FilterOperand)>) throws(StoreError) -> Expression {
+        var conditions = Array<Expression>()
+        for (name, value) in fields {
+            guard let field = scope.type.fields?.first(where: { $0.name == name }) else {
+                throw .unsupportedKeyPath(scope.type.rawType, field: name, reason: "it isn't a stored field")
+            }
+            switch value {
+                case .record(let type, let record):
+                    conditions.append(try matches(.related(owner: scope, field: field), .record(type, record)))
+                case .value(.null) where field.type.isComposite:
+                    conditions.append(.isNull(.columnName(nil, try joinRow(field, of: scope), "value")))
+                case .value(let v):
+                    conditions.append(.equals(.columnName(nil, scope.alias, Name(name)), negated: false, distinct: false, from: bind(v)))
+                case .unsupported(let type):
+                    throw .unsupportedValue(type.rawType)
+                default:
+                    throw .unsupportedKeyPath(scope.type.rawType, field: name, reason: "it can't be compared")
+            }
+        }
+        return conditions.dropFirst().reduce(conditions.first ?? .literalValue(.true)) { $0 && $1 }
+    }
+
+    /// Every field of the value in `left` equals the same field of the value in `right`.
+    private mutating func matches(_ left: Scope, _ right: Scope, as type: TypeDescriptor) throws(StoreError) -> Expression {
+        var conditions = Array<Expression>()
+        for field in type.fields ?? [] {
+            if field.type.isCollection {
+                throw .unsupportedKeyPath(type.rawType, field: field.name, reason: "a value holding a collection can't be compared")
+            }
+            if field.type.isComposite {
+                conditions.append(try matches(.related(owner: left, field: field), .related(owner: right, field: field)))
+            } else {
+                let name = Name<Column>(field.name)
+                conditions.append(.equals(.columnName(nil, left.alias, name), negated: false, distinct: false, from: .columnName(nil, right.alias, name)))
+            }
+        }
+        return conditions.dropFirst().reduce(conditions.first ?? .literalValue(.true)) { $0 && $1 }
+    }
+
+    private mutating func bind(_ value: SQLiteValue) -> Expression {
+        bindings.append(value)
+        return .bindParameter(.nth(bindings.count))
+    }
+
     /// A relationship has no stored form to compare, but whether it's there does.
     private func requireNilComparison(_ resolved: ResolvedOperand, against other: FilterOperand) throws(StoreError) {
         guard let relationship = resolved.relationship else { return }
         if case .value(.null) = other { return }
-        throw .unsupportedKeyPath(relationship.owner.rawType, field: relationship.field, reason: "a relationship can only be compared to nil")
+        if case .unsupported(let type) = other { throw .unsupportedValue(type.rawType) }
+        throw .unsupportedKeyPath(relationship.owner.type.rawType, field: relationship.field.name, reason: "a relationship can only be compared to nil or a value of its type")
     }
 
     private func comparison(_ l: Expression, _ op: FilterOperator, _ r: Expression) -> Expression {
@@ -211,6 +368,10 @@ internal struct FilterCompiler {
     }
 
     private mutating func membership(_ lhs: FilterOperand, in values: Array<FilterOperand>) throws(StoreError) -> Expression {
+        // stored values have no single column to look up in a list, so each is compared in turn
+        if values.contains(where: { if case .record = $0 { return true } else { return false } }) {
+            return try expression(for: .or(values.map { .compare(lhs, .equal, $0) }))
+        }
         let l = try operand(lhs)
 
         var includesNil = false
@@ -281,16 +442,15 @@ internal struct FilterCompiler {
     private struct ResolvedOperand {
         let expression: Expression
         let canBeNull: Bool
-        /// Set when the operand is a to-one relationship, which may only be compared to nil.
-        var relationship: (owner: TypeDescriptor, field: String)? = nil
+        /// Set when the operand is a to-one relationship, which compares to nil or a stored value.
+        var relationship: (owner: Scope, field: TypeDescriptor.Field)? = nil
     }
 
     private mutating func operand(_ operand: FilterOperand) throws(StoreError) -> ResolvedOperand {
         switch operand {
             case .value(let value):
-                bindings.append(value)
-                return ResolvedOperand(expression: .bindParameter(.nth(bindings.count)), canBeNull: value == .null)
-            case .unsupported(let type):
+                return ResolvedOperand(expression: bind(value), canBeNull: value == .null)
+            case .unsupported(let type), .record(let type, _):
                 throw .unsupportedValue(type.rawType)
             case .path(let components):
                 return try resolve(components)
@@ -342,7 +502,7 @@ internal struct FilterCompiler {
         if type.isComposite {
             let row = try joinRow(field, of: scope)
             return ResolvedOperand(expression: .columnName(nil, row, "value"), canBeNull: scope.canBeNull || type.isOptional,
-                                   relationship: (scope.type, field.name))
+                                   relationship: (scope, field))
         }
         guard type.primitiveSingleValueType != nil else {
             throw .unsupportedKeyPath(scope.type.rawType, field: field.name, reason: "\(type.name) isn't a stored primitive")

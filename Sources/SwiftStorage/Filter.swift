@@ -173,18 +173,47 @@ internal indirect enum FilterOperand: Sendable {
     case coalesce(FilterOperand, FilterOperand)
     /// A property of something that isn't a stored property (like the result of `??`); compiling the filter throws.
     case member(FilterOperand, AnyKeyPath)
+    /// A value of a stored type, which a relationship can be compared to.
+    case record(TypeDescriptor, RecordValue)
 
     init<T, V>(_ matcher: Matcher<T, V>) {
         self = matcher.operand
     }
 
     init<V>(_ value: V) {
-        if let encoded = SQLiteValue(primitive: value) {
-            self = .value(encoded)
-        } else {
-            self = .unsupported(TypeDescriptor.for(V.self))
-        }
+        self = FilterOperand.encode(value, as: TypeDescriptor.for(V.self))
     }
+
+    private static func encode(_ value: Any, as type: TypeDescriptor) -> FilterOperand {
+        if let encoded = SQLiteValue(primitive: value) { return .value(encoded) }
+
+        let resolved = type.resolvedTypeDescriptor
+        guard let fields = resolved.fields else { return .unsupported(type) }
+        guard let unwrapped = unwrap(value) else { return .value(.null) }
+
+        // an Identifiable value is the row with its id, whatever its other fields hold now
+        if let idField = resolved.idField {
+            guard let id = unwrapped[keyPath: idField.keyPath], let encoded = SQLiteValue(primitive: id) else { return .unsupported(type) }
+            return .record(resolved, .identity(encoded))
+        }
+
+        var encoded = Array<(String, FilterOperand)>()
+        for field in fields {
+            guard let fieldValue = unwrapped[keyPath: field.keyPath] else { return .unsupported(type) }
+            let operand = encode(fieldValue, as: field.type)
+            // nothing in a collection can be compared, so neither can a value holding one
+            if case .unsupported = operand { return .unsupported(type) }
+            encoded.append((field.name, operand))
+        }
+        return .record(resolved, .fields(encoded))
+    }
+}
+
+internal enum RecordValue: Sendable {
+    /// An `Identifiable` value's encoded id.
+    case identity(SQLiteValue)
+    /// Every stored field of any other value, by name.
+    case fields(Array<(String, FilterOperand)>)
 }
 
 // MARK: - Operators
@@ -588,7 +617,7 @@ extension Matcher where V == Data {
 }
 
 // Every optional gets equality, since nil is always storable. The wrapped type isn't constrained, so an optional
-// relationship gets it too; comparing one to anything but nil is rejected when the filter runs.
+// relationship gets it too, compared the same way as a non-optional one.
 extension Matcher {
     public static func == <W>(lhs: Self, rhs: W?) -> Filter<T> where V == W? { filter(lhs, .equal, rhs) }
     public static func == <W>(lhs: W?, rhs: Self) -> Filter<T> where V == W? { filter(lhs, .equal, rhs) }
@@ -599,7 +628,19 @@ extension Matcher {
 }
 
 // Enums are stored by raw value; `FilterOperand` encodes them, and compiling throws if the raw type isn't storable.
-extension Matcher where V: RawRepresentable {
+// Equatable too, so these outrank the stored-type extension below.
+extension Matcher where V: RawRepresentable & Equatable {
+    public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }
+    public static func == (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
+    public static func == (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
+    public static func != (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .notEqual, rhs) }
+    public static func != (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
+    public static func != (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
+}
+
+// A stored type, such as a relationship. An Identifiable value matches the row with its id; any other value matches
+// when every stored field does. Values holding collections are rejected when the filter runs.
+extension Matcher where V: Equatable {
     public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }
     public static func == (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
     public static func == (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }

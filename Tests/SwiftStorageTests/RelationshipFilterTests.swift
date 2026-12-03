@@ -523,24 +523,174 @@ struct RelationshipFilterTests {
         #expect(pets.map(\.name) == ["Rex", "Zed"])
     }
 
+    // MARK: - Comparing stored values
+
+    @Test
+    func identifiableValuesCompareById() throws {
+        let (from, condition, bindings) = try sql { $0.pet == rex }
+        #expect(from == "Q_RelPerson LEFT JOIN Q_RelPerson_pet AS j1 ON j1.owner == Q_RelPerson.id")
+        #expect(condition == "j1.value IS ?1")
+        #expect(bindings == [.integer(1)])
+    }
+
+    @Test
+    func otherValuesCompareFieldByField() throws {
+        let (from, condition, bindings) = try sql { $0.address == RelAddress(city: "Portland", zip: nil) }
+        #expect(from == "Q_RelPerson LEFT JOIN Q_RelPerson_address AS j1 ON j1.owner == Q_RelPerson.id LEFT JOIN Q_RelAddress AS t1 ON t1.id == j1.value")
+        #expect(condition == "j1.value NOT NULL AND ( t1.city IS ?1 AND t1.zip IS ?2 )")
+        #expect(bindings == [.text("Portland"), .null])
+    }
+
+    @Test
+    func relationshipsCompareToRelationships() throws {
+        let (_, condition, _) = try sql { $0.pet == $0.pet }
+        #expect(condition == "j1.value IS j1.value")
+    }
+
+    @Test
+    func identifiableRelationshipEqualsValue() async throws {
+        let found = try await names({ $0.pet == rex }, swift: { $0.pet == rex })
+        #expect(found == ["Ann"])
+    }
+
+    @Test
+    func identifiableRelationshipNotEqualToValueKeepsNils() async throws {
+        let found = try await names({ $0.pet != rex }, swift: { $0.pet != rex })
+        #expect(found == ["Ben", "Cat", "Dan"])
+    }
+
+    @Test
+    func identifiableValuesMatchTheirRowWhateverTheirFields() async throws {
+        // the id says which row it is; the stored copy is the one being compared
+        let renamed = RelPet(id: 1, name: "Rexy", age: 6, nickname: "R", favoriteToy: nil, toys: [])
+        let store = try await people()
+        #expect(try await store.fetch(RelPerson.self) { $0.pet == renamed }.map(\.name) == ["Ann"])
+    }
+
+    @Test
+    func valueRelationshipEqualsValue() async throws {
+        let portland = RelAddress(city: "Portland", zip: nil)
+        let found = try await names({ $0.address == portland }, swift: { $0.address == portland })
+        #expect(found == ["Cat"])
+        let downtown = RelAddress(city: "Portland", zip: "97201")
+        #expect(try await names({ $0.address == downtown }, swift: { $0.address == downtown }) == ["Ann"])
+    }
+
+    @Test
+    func valueRelationshipNotEqualToValue() async throws {
+        let portland = RelAddress(city: "Portland", zip: nil)
+        let found = try await names({ $0.address != portland }, swift: { $0.address != portland })
+        #expect(found == ["Ann", "Ben", "Dan"])
+    }
+
+    @Test
+    func valueThroughAnOptionalRelationship() async throws {
+        let found = try await names({ $0.pet.favoriteToy == ball }, swift: { $0.pet?.favoriteToy == ball })
+        #expect(found == ["Ann"])
+        let quiet = RelToy(name: "ball", squeaks: false)
+        #expect(try await names({ $0.pet.favoriteToy == quiet }, swift: { $0.pet?.favoriteToy == quiet }) == [])
+    }
+
+    @Test
+    func notEqualThroughAnOptionalRelationshipKeepsNils() async throws {
+        let found = try await names({ $0.pet.favoriteToy != ball }, swift: { $0.pet?.favoriteToy != ball })
+        #expect(found == ["Ben", "Cat", "Dan"])
+    }
+
+    @Test
+    func collectionContainsAValue() async throws {
+        let found = try await names({ $0.pets.contains(tom) }, swift: { $0.pets.contains(tom) })
+        #expect(found == ["Ann"])
+    }
+
+    @Test
+    func elementEqualsAValue() async throws {
+        let found = try await names({ $0.pets.contains { $0 == zed } }, swift: { $0.pets.contains { $0 == zed } })
+        #expect(found == ["Dan"])
+    }
+
+    @Test
+    func elementRelationshipEqualsAValue() async throws {
+        let found = try await names({ $0.pets.contains { $0.favoriteToy == stick } }, swift: { $0.pets.contains { $0.favoriteToy == stick } })
+        #expect(found == ["Dan"])
+    }
+
+    @Test
+    func relationshipIsOneOfSeveralValues() async throws {
+        let found = try await names({ [rex, max].contains($0.pet) }, swift: { $0.pet.map { [rex, max].contains($0) } ?? false })
+        #expect(found == ["Ann", "Cat"])
+        let orNone = try await names({ ([nil, rex] as Array<RelPet?>).contains($0.pet) }, swift: { [nil, rex].contains($0.pet) })
+        #expect(orNone == ["Ann", "Ben"])
+    }
+
+    @Test
+    func relationshipEqualsItself() async throws {
+        let found = try await names({ $0.pet == $0.pet }, swift: { $0.pet == $0.pet })
+        #expect(found == ["Ann", "Ben", "Cat", "Dan"])
+    }
+
+    @Test
+    func valueRelationshipsCompareFieldByField() async throws {
+        let pairs = [
+            RelPair(name: "same", first: ball, second: ball),
+            RelPair(name: "different", first: ball, second: rope),
+            RelPair(name: "both nil", first: nil, second: nil),
+            RelPair(name: "one nil", first: rope, second: nil),
+            RelPair(name: "one field differs", first: RelToy(name: "ball", squeaks: false), second: ball),
+        ]
+        let store = try Store(schema: try Schema(RelPair.self))
+        try await store.save(pairs[0], pairs[1], pairs[2], pairs[3], pairs[4])
+        let equal = try await store.fetch(RelPair.self) { $0.first == $0.second }
+        #expect(equal == pairs.filter { $0.first == $0.second })
+        #expect(equal.map(\.name) == ["same", "both nil"])
+        let unequal = try await store.fetch(RelPair.self) { $0.first != $0.second }
+        #expect(unequal == pairs.filter { $0.first != $0.second })
+    }
+
+    @Test
+    func elementTypesCompareToValuesDirectly() async throws {
+        let store = try await people()
+        #expect(try await store.fetch(RelPet.self) { $0.favoriteToy == rope }.map(\.name) == ["Bo"])
+    }
+
     // MARK: - Errors
 
     @Test
-    func comparingARelationshipToAValueThrows() throws {
-        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Matcher<RelPerson, RelPerson>().pet), .equal, FilterOperand(rex)))
+    func comparingARelationshipToAPrimitiveThrows() throws {
+        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Matcher<RelPerson, RelPerson>().pet), .equal, .value(.text("Rex"))))
         let error = try compileError { _ in filter }
-        // the value has no stored form either; the relationship is what's reported, since it's resolved first
         guard case .unsupportedKeyPath(let type, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(ObjectIdentifier(type) == ObjectIdentifier(RelPerson.self))
         #expect(field == "pet")
     }
 
     @Test
-    func comparingRelationshipsToEachOtherThrows() throws {
-        let error = try compileError { $0.pet.favoriteToy == $0.pet.favoriteToy }
-        guard case .unsupportedKeyPath(let type, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
-        #expect(ObjectIdentifier(type) == ObjectIdentifier(RelPet.self))
-        #expect(field == "favoriteToy")
+    func comparingARelationshipToAValueHoldingACollectionThrows() throws {
+        let crate = RelCrate(label: "a", items: ["x"])
+        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Matcher<RelPerson, RelPerson>().address), .equal, FilterOperand(crate)))
+        let error = try compileError { _ in filter }
+        guard case .unsupportedValue(let type)? = error else { Issue.record("got \(String(describing: error))"); return }
+        #expect(ObjectIdentifier(type) == ObjectIdentifier(RelCrate.self))
+    }
+
+    @Test
+    func comparingRelationshipsHoldingCollectionsThrows() throws {
+        let schema = try Schema(RelShelf.self)
+        do {
+            _ = try FilterCompiler.compile(Matcher<RelShelf, RelShelf>().top == Matcher<RelShelf, RelShelf>().spare, schema: schema)
+            Issue.record("expected an error")
+        } catch {
+            guard case .unsupportedKeyPath(let type, let field, _) = error else { Issue.record("got \(error)"); return }
+            #expect(ObjectIdentifier(type) == ObjectIdentifier(RelCrate.self))
+            #expect(field == "items")
+        }
+    }
+
+    @Test
+    func orderingStoredValuesThrows() throws {
+        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Matcher<RelPerson, RelPerson>().pet), .less, FilterOperand(rex)))
+        let error = try compileError { _ in filter }
+        guard case .unsupportedKeyPath? = error else { Issue.record("got \(String(describing: error))"); return }
     }
 
     @Test
@@ -603,13 +753,23 @@ struct RelationshipFilterTests {
         guard case .unsupportedKeyPath = error else { Issue.record("got \(String(describing: error))"); return }
     }
 
-    @Test
-    func unstorableElementsThrow() throws {
-        let error = try compileError { $0.pets.contains(rex) }
-        guard case .unsupportedKeyPath(let type, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
-        #expect(ObjectIdentifier(type) == ObjectIdentifier(RelPet.self))
-        #expect(field == "self")
-    }
+}
+
+struct RelPair: Equatable {
+    let name: String
+    let first: RelToy?
+    let second: RelToy?
+}
+
+struct RelCrate: Equatable {
+    let label: String
+    let items: Array<String>
+}
+
+struct RelShelf {
+    let label: String
+    let top: RelCrate?
+    let spare: RelCrate?
 }
 
 extension RelPet {
