@@ -803,6 +803,22 @@ struct RelationshipFilterTests {
         #expect(negated == ["Cat", "Dan"])
     }
 
+    @Test
+    func boolPropertiesOfElementsFillFilterArrays() async throws {
+        let mixed = try await names({ $0.toysByRoom.values.contains { SwiftStorage.Filter(and: [$0.squeaks, $0.name == "ball"]) } },
+                                    swift: { $0.toysByRoom.values.contains { $0.squeaks && $0.name == "ball" } })
+        #expect(mixed == ["Ann", "Dan"])
+        let either = try await names({ $0.toysByRoom.values.allSatisfy { SwiftStorage.Filter(or: [$0.squeaks, $0.name == "rope"]) } },
+                                     swift: { $0.toysByRoom.values.allSatisfy { $0.squeaks || $0.name == "rope" } })
+        #expect(either == ["Ann", "Ben", "Dan"])
+        let nested = try await names({ $0.pets.contains { SwiftStorage.Filter(and: [$0.toys.contains { $0.squeaks }, $0.age > 6]) } },
+                                     swift: { $0.pets.contains { $0.toys.contains { $0.squeaks } && $0.age > 6 } })
+        #expect(nested == ["Dan"])
+        let bareOnly = try await names({ $0.pets.contains { $0.toys.contains { SwiftStorage.Filter(or: [$0.squeaks]) } } },
+                                       swift: { $0.pets.contains { $0.toys.contains { $0.squeaks } } })
+        #expect(bareOnly == ["Ann", "Dan"])
+    }
+
     // MARK: - Errors
 
     @Test

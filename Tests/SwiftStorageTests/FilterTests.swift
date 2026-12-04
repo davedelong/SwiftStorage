@@ -654,6 +654,49 @@ struct FilterTests {
         #expect(try await names(store) { $0.isAdmin || !$0.isAdmin } == ["Ada", "Bob", "cy", "Dee Dee"])
     }
 
+    @Test
+    func boolPropertiesFillFilterArrays() {
+        let p = Matcher<FilterPerson, FilterPerson>()
+        #expect(shape(PersonFilter(and: [p.isAdmin, p.age > 1]).node) == "and(cmp, cmp)")
+        #expect(shape(PersonFilter(and: [p.age > 1, p.isAdmin]).node) == "and(cmp, cmp)")
+        #expect(shape(PersonFilter(and: [p.isAdmin, p.isAdmin]).node) == "and(cmp, cmp)")
+        #expect(shape(PersonFilter(and: [p.isAdmin]).node) == "and(cmp)")
+        #expect(shape(PersonFilter(or: [p.isAdmin, p.age > 1]).node) == "or(cmp, cmp)")
+        #expect(shape(PersonFilter(or: [p.age > 1, p.isAdmin]).node) == "or(cmp, cmp)")
+        #expect(shape(PersonFilter(or: [p.isAdmin, p.isAdmin]).node) == "or(cmp, cmp)")
+        #expect(shape(PersonFilter(or: [p.isAdmin]).node) == "or(cmp)")
+        #expect(shape(PersonFilter(and: [PersonFilter(or: [p.isAdmin, p.age < 18]), !p.isAdmin]).node) == "and(or(cmp, cmp), cmp)")
+        #expect(shape(PersonFilter(or: [p.isAdmin && p.age > 1, PersonFilter(and: [p.isAdmin, p.mood == .happy])]).node) == "or(and(cmp, cmp), and(cmp, cmp))")
+    }
+
+    @Test
+    func boolPropertiesInArraysAreTrueComparisons() throws {
+        let (sql, bindings) = try sql { PersonFilter(and: [$0.isAdmin, $0.age > 20]) }
+        #expect(sql == "Q_FilterPerson.isAdmin IS ?1 AND Q_FilterPerson.age > ?2")
+        #expect(bindings == [.integer(1), .integer(20)])
+    }
+
+    @Test
+    func boolPropertiesStayMatchersOutsideAFilterArray() {
+        // A Bool property only turns into a filter where one is needed; elsewhere it's still a matcher.
+        func isMatcher<X>(_ value: X) -> Bool { X.self == Matcher<FilterPerson, Bool>.self }
+        let p = Matcher<FilterPerson, FilterPerson>()
+        let inferred = p.isAdmin
+        #expect(isMatcher(inferred))
+        guard case .compare(.path, .equal, .value(.integer(0))) = (!p.isAdmin).node else { Issue.record("got \((!p.isAdmin).node)"); return }
+    }
+
+    @Test
+    func fetchingByBoolPropertiesInFilterArrays() async throws {
+        let store = try await people()
+        #expect(try await names(store) { PersonFilter(and: [$0.isAdmin, $0.age > 20]) } == ["Ada"])
+        #expect(try await names(store) { PersonFilter(or: [$0.isAdmin, $0.age > 50]) } == ["Ada", "cy", "Dee Dee"])
+        #expect(try await names(store) { PersonFilter(and: [$0.isAdmin, $0.isAdmin]) } == ["Ada", "Dee Dee"])
+        #expect(try await names(store) { PersonFilter(or: [!$0.isAdmin, $0.isAdmin]) } == ["Ada", "Bob", "cy", "Dee Dee"])
+        #expect(try await names(store) { PersonFilter(and: [PersonFilter(or: [$0.isAdmin, $0.age < 18]), $0.mood == .happy]) } == ["Ada", "Dee Dee"])
+        #expect(try await names(store) { PersonFilter(and: [$0.isAdmin, $0.age > 20]).negated() } == ["Bob", "cy", "Dee Dee"])
+    }
+
     // MARK: - Membership
 
     @Test

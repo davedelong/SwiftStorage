@@ -37,6 +37,14 @@ public struct Matcher<T, V>: Sendable {
         appending(keyPath)
     }
 
+    // A Bool property is a filter wherever one is expected, as in `Filter(and: [$0.isActive, $0.age > 18])`.
+    // Disfavored, so Swift takes it only where nothing but a Filter fits: elsewhere the property stays a Matcher,
+    // `let x = $0.isActive` infers one, and `!$0.isActive` keeps meaning `== false` rather than `NOT (== true)`.
+    @_disfavoredOverload
+    public subscript(dynamicMember keyPath: KeyPath<V, Bool>) -> Filter<T> {
+        Filter(appending(keyPath) as Matcher<T, Bool>)
+    }
+
     public subscript<W, X>(dynamicMember keyPath: KeyPath<W, X>) -> Matcher<T, X?> where V == W? {
         appending(keyPath)
     }
