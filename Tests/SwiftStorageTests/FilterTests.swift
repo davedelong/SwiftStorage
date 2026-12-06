@@ -87,6 +87,17 @@ struct FilterEveryType {
     let optionalMood: FilterMood?
 }
 
+enum FilterSuit: String, Identifiable {
+    case hearts, spades
+
+    var id: Self { self }
+}
+
+struct FilterCard {
+    let suit: FilterSuit
+    let trump: FilterSuit?
+}
+
 struct FilterTagged: Equatable {
     let title: String
     let tags: Array<String>
@@ -260,6 +271,60 @@ struct FilterTests {
         #expect(filters.count == 310)
     }
 
+    @Test
+    func everyStorableTypeHasMembership() throws {
+        let p = Matcher<FilterEveryType, FilterEveryType>()
+        var filters = Array<SwiftStorage.Filter<FilterEveryType>>()
+        filters += [[true].contains(p.bool), [true].contains(p.optionalBool), ([true, nil] as Array<Bool?>).contains(p.optionalBool)]
+        filters += [[1].contains(p.int8), [1].contains(p.optionalInt8), ([1, nil] as Array<Int8?>).contains(p.optionalInt8)]
+        filters += [[1].contains(p.int16), [1].contains(p.optionalInt16), ([1, nil] as Array<Int16?>).contains(p.optionalInt16)]
+        filters += [[1].contains(p.int32), [1].contains(p.optionalInt32), ([1, nil] as Array<Int32?>).contains(p.optionalInt32)]
+        filters += [[1].contains(p.int64), [1].contains(p.optionalInt64), ([1, nil] as Array<Int64?>).contains(p.optionalInt64)]
+        filters += [[1].contains(p.int), [1].contains(p.optionalInt), ([1, nil] as Array<Int?>).contains(p.optionalInt)]
+        filters += [[1].contains(p.uint8), [1].contains(p.optionalUInt8), ([1, nil] as Array<UInt8?>).contains(p.optionalUInt8)]
+        filters += [[1].contains(p.uint16), [1].contains(p.optionalUInt16), ([1, nil] as Array<UInt16?>).contains(p.optionalUInt16)]
+        filters += [[1].contains(p.uint32), [1].contains(p.optionalUInt32), ([1, nil] as Array<UInt32?>).contains(p.optionalUInt32)]
+        filters += [[1].contains(p.uint64), [1].contains(p.optionalUInt64), ([1, nil] as Array<UInt64?>).contains(p.optionalUInt64)]
+        filters += [[1].contains(p.uint), [1].contains(p.optionalUInt), ([1, nil] as Array<UInt?>).contains(p.optionalUInt)]
+        filters += [[1].contains(p.float), [1].contains(p.optionalFloat), ([1, nil] as Array<Float?>).contains(p.optionalFloat)]
+        filters += [[1].contains(p.double), [1].contains(p.optionalDouble), ([1, nil] as Array<Double?>).contains(p.optionalDouble)]
+        filters += [[Date(timeIntervalSince1970: 1)].contains(p.date), [Date(timeIntervalSince1970: 1)].contains(p.optionalDate), ([Date(timeIntervalSince1970: 1), nil] as Array<Date?>).contains(p.optionalDate)]
+        filters += [[1].contains(p.decimal), [1].contains(p.optionalDecimal), ([1, nil] as Array<Decimal?>).contains(p.optionalDecimal)]
+        filters += [["c"].contains(p.character), ["c"].contains(p.optionalCharacter), (["c", nil] as Array<Character?>).contains(p.optionalCharacter)]
+        filters += [["s"].contains(p.string), ["s"].contains(p.optionalString), (["s", nil] as Array<String?>).contains(p.optionalString)]
+        filters += [[UUID()].contains(p.uuid), [UUID()].contains(p.optionalUUID), ([UUID(), nil] as Array<UUID?>).contains(p.optionalUUID)]
+        filters += [[URL(string: "https://example.com")!].contains(p.url), [URL(string: "https://example.com")!].contains(p.optionalURL), ([URL(string: "https://example.com")!, nil] as Array<URL?>).contains(p.optionalURL)]
+        filters += [[Data([1])].contains(p.data), [Data([1])].contains(p.optionalData), ([Data([1]), nil] as Array<Data?>).contains(p.optionalData)]
+        filters += [[FilterMood.calm].contains(p.mood), [FilterMood.calm].contains(p.optionalMood), ([FilterMood.calm, nil] as Array<FilterMood?>).contains(p.optionalMood)]
+
+        let schema = try Schema(FilterEveryType.self)
+        for filter in filters {
+            _ = try FilterCompiler.compile(filter, schema: schema)
+            guard case .member(_, let values) = filter.node else { Issue.record("expected IN"); continue }
+            for case .unsupported(let type) in values { Issue.record("can't store \(type)") }
+        }
+        #expect(filters.count == 63)
+    }
+
+    // enums that are their own ids fit both the enum and the relationship overloads
+    @Test
+    func identifiableEnumsHaveMembership() throws {
+        let p = Matcher<FilterCard, FilterCard>()
+        let filters = [[FilterSuit.hearts].contains(p.suit), [.hearts].contains(p.suit), [.hearts].contains(p.trump),
+                       ([nil, .hearts] as Array<FilterSuit?>).contains(p.trump)]
+        for filter in filters {
+            let compiled = try FilterCompiler.compile(filter, schema: try Schema(FilterCard.self))
+            #expect(compiled.bindings == [.text("hearts")])
+        }
+    }
+
+    @Test
+    func membershipCombinesWithOtherFilters() async throws {
+        let store = try await people()
+        #expect(try await names(store) { [17, 52].contains($0.age) && !["cy"].contains($0.name) && [.happy, .grumpy].contains($0.mood) || ["Cyclone"].contains($0.nickname) }
+                == names(store) { ($0.age == 17 || $0.age == 52) && $0.name != "cy" && ($0.mood == .happy || $0.mood == .grumpy) || $0.nickname == "Cyclone" })
+        #expect(try await names(store) { (17 ... 20).contains($0.age) } == names(store) { $0.age >= 17 && $0.age <= 20 })
+    }
 
     @Test
     func memberLookupRecordsTheKeyPath() {

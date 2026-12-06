@@ -723,18 +723,218 @@ extension Matcher where V: RawRepresentable & Comparable {
     public static func >= (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .greaterOrEqual, rhs) }
 }
 
-extension Sequence where Element: Equatable {
+// MARK: - Membership
+//
+// `[a, b].contains($0.x)` matches values whose property is one of the sequence's elements. As with the operators, there's
+// one set per type the database can store, so the compiler rejects sequences of anything else. An optional property
+// that's nil matches only when the sequence itself has a nil.
 
-    /// Matches values whose property is one of this sequence's elements.
-    public func contains<T>(_ matcher: Matcher<T, Element>) -> Filter<T> {
-        Filter(.member(.init(matcher), map { FilterOperand($0) }))
-    }
+extension Sequence {
+    fileprivate func member<T, V>(_ matcher: Matcher<T, V>) -> Filter<T> { Filter(.member(.init(matcher), map { FilterOperand($0) })) }
+}
 
-    /// Matches values whose optional property is one of this sequence's elements; `nil` never matches.
-    public func contains<T>(_ matcher: Matcher<T, Element?>) -> Filter<T> {
-        Filter(.member(.init(matcher), map { FilterOperand($0) }))
-    }
+extension Sequence where Element == Bool {
+    public func contains<T>(_ matcher: Matcher<T, Bool>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Bool?>) -> Filter<T> { member(matcher) }
+}
 
+extension Sequence where Element == Bool? {
+    public func contains<T>(_ matcher: Matcher<T, Bool?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int8 {
+    public func contains<T>(_ matcher: Matcher<T, Int8>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Int8?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int8? {
+    public func contains<T>(_ matcher: Matcher<T, Int8?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int16 {
+    public func contains<T>(_ matcher: Matcher<T, Int16>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Int16?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int16? {
+    public func contains<T>(_ matcher: Matcher<T, Int16?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int32 {
+    public func contains<T>(_ matcher: Matcher<T, Int32>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Int32?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int32? {
+    public func contains<T>(_ matcher: Matcher<T, Int32?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int64 {
+    public func contains<T>(_ matcher: Matcher<T, Int64>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Int64?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int64? {
+    public func contains<T>(_ matcher: Matcher<T, Int64?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int {
+    public func contains<T>(_ matcher: Matcher<T, Int>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Int?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Int? {
+    public func contains<T>(_ matcher: Matcher<T, Int?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt8 {
+    public func contains<T>(_ matcher: Matcher<T, UInt8>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, UInt8?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt8? {
+    public func contains<T>(_ matcher: Matcher<T, UInt8?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt16 {
+    public func contains<T>(_ matcher: Matcher<T, UInt16>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, UInt16?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt16? {
+    public func contains<T>(_ matcher: Matcher<T, UInt16?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt32 {
+    public func contains<T>(_ matcher: Matcher<T, UInt32>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, UInt32?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt32? {
+    public func contains<T>(_ matcher: Matcher<T, UInt32?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt64 {
+    public func contains<T>(_ matcher: Matcher<T, UInt64>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, UInt64?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt64? {
+    public func contains<T>(_ matcher: Matcher<T, UInt64?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt {
+    public func contains<T>(_ matcher: Matcher<T, UInt>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, UInt?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UInt? {
+    public func contains<T>(_ matcher: Matcher<T, UInt?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Float {
+    public func contains<T>(_ matcher: Matcher<T, Float>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Float?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Float? {
+    public func contains<T>(_ matcher: Matcher<T, Float?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Double {
+    public func contains<T>(_ matcher: Matcher<T, Double>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Double?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Double? {
+    public func contains<T>(_ matcher: Matcher<T, Double?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Date {
+    public func contains<T>(_ matcher: Matcher<T, Date>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Date?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Date? {
+    public func contains<T>(_ matcher: Matcher<T, Date?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Decimal {
+    public func contains<T>(_ matcher: Matcher<T, Decimal>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Decimal?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Decimal? {
+    public func contains<T>(_ matcher: Matcher<T, Decimal?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Character {
+    public func contains<T>(_ matcher: Matcher<T, Character>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Character?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Character? {
+    public func contains<T>(_ matcher: Matcher<T, Character?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == String {
+    public func contains<T>(_ matcher: Matcher<T, String>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, String?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == String? {
+    public func contains<T>(_ matcher: Matcher<T, String?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UUID {
+    public func contains<T>(_ matcher: Matcher<T, UUID>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, UUID?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == UUID? {
+    public func contains<T>(_ matcher: Matcher<T, UUID?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == URL {
+    public func contains<T>(_ matcher: Matcher<T, URL>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, URL?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == URL? {
+    public func contains<T>(_ matcher: Matcher<T, URL?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Data {
+    public func contains<T>(_ matcher: Matcher<T, Data>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Data?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence where Element == Data? {
+    public func contains<T>(_ matcher: Matcher<T, Data?>) -> Filter<T> { member(matcher) }
+}
+
+// Enums can't be listed ahead of time; compiling throws if the raw type isn't storable.
+extension Sequence where Element: RawRepresentable & Equatable {
+    public func contains<T>(_ matcher: Matcher<T, Element>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ matcher: Matcher<T, Element?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence {
+    public func contains<T, W: RawRepresentable & Equatable>(_ matcher: Matcher<T, W?>) -> Filter<T> where Element == W? { member(matcher) }
+}
+
+// Relationships can't be listed either. Identifiable is as close as the type system gets to "a stored type", so a
+// relationship to anything else takes `==` and `||`. Disfavored, so an Identifiable enum isn't ambiguous.
+extension Sequence where Element: Identifiable & Equatable {
+    @_disfavoredOverload
+    public func contains<T>(_ matcher: Matcher<T, Element>) -> Filter<T> { member(matcher) }
+    @_disfavoredOverload
+    public func contains<T>(_ matcher: Matcher<T, Element?>) -> Filter<T> { member(matcher) }
+}
+
+extension Sequence {
+    @_disfavoredOverload
+    public func contains<T, W: Identifiable & Equatable>(_ matcher: Matcher<T, W?>) -> Filter<T> where Element == W? { member(matcher) }
 }
 
 // MARK: - Optional relationships
