@@ -1,0 +1,135 @@
+//
+//  Matcher.swift
+//  ORM
+//
+//  Created by Dave DeLong on 12/7/26.
+//
+
+/// A property of `T` (of type `V`) that a filter compares against.
+///
+/// It only records the property; whether it can be filtered on is decided when the filter runs against a schema.
+/// Properties of a relationship are reached through it, and an optional relationship makes them optional,
+/// like `?.` does:
+///
+/// ```swift
+/// try await store.fetch(Person.self) { $0.address.city == "Portland" && $0.pet.name == nil }
+/// ```
+@dynamicMemberLookup
+public struct Matcher<T, V>: Sendable {
+
+    internal let operand: FilterOperand
+
+    internal init(operand: FilterOperand) {
+        self.operand = operand
+    }
+
+    /// The properties followed, leaving out dictionary keys.
+    internal var path: Array<AnyKeyPath> {
+        if case .path(let components) = operand { return components.keyPaths }
+        return []
+    }
+
+    // Every V gets this, since the type system can't tell a stored type from a primitive;
+    // following a primitive's property (like `$0.name.count`) throws when the filter runs.
+    public subscript<X>(dynamicMember keyPath: KeyPath<V, X>) -> Matcher<T, X> {
+        appending(keyPath)
+    }
+
+    // A Bool property is a filter wherever one is expected, as in `Filter(and: [$0.isActive, $0.age > 18])`.
+    // Disfavored, so Swift takes it only where nothing but a Filter fits: elsewhere the property stays a Matcher,
+    // `let x = $0.isActive` infers one, and `!$0.isActive` keeps meaning `== false` rather than `NOT (== true)`.
+    @_disfavoredOverload
+    public subscript(dynamicMember keyPath: KeyPath<V, Bool>) -> Filter<T> {
+        Filter(appending(keyPath) as Matcher<T, Bool>)
+    }
+
+    public subscript<W, X>(dynamicMember keyPath: KeyPath<W, X>) -> Matcher<T, X?> where V == W? {
+        appending(keyPath)
+    }
+
+    // flattens an optional property of an optional relationship, as `?.` would
+    public subscript<W, X>(dynamicMember keyPath: KeyPath<W, X?>) -> Matcher<T, X?> where V == W? {
+        appending(keyPath)
+    }
+
+    /// The value for `key`, or nil when the dictionary has none, like Swift's dictionary subscript.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self) { $0.scores["math"] == 90 }
+    /// ```
+    public subscript<K, W>(key: K) -> Matcher<T, W?> where V == Dictionary<K, W> {
+        appending(.key(FilterOperand(key)))
+    }
+
+    private func appending<X>(_ keyPath: AnyKeyPath) -> Matcher<T, X> {
+        if case .path(let components) = operand {
+            return Matcher<T, X>(operand: .path(components + [.property(keyPath)]))
+        }
+        return Matcher<T, X>(operand: .member(operand, keyPath))
+    }
+
+    private func appending<X>(_ component: PathComponent) -> Matcher<T, X> {
+        if case .path(let components) = operand {
+            return Matcher<T, X>(operand: .path(components + [component]))
+        }
+        // `??` and the like produce values with nothing stored to look up
+        return Matcher<T, X>(operand: .member(operand, \Self.operand))
+    }
+
+}
+
+extension Matcher where V == T {
+    /// The root of a filter: `T` itself, whose properties are reached with dynamic member lookup.
+    ///
+    /// ```swift
+    /// let person = Matcher<Person, Person>()
+    /// let adults = person.age >= 18 && person.nickname == nil
+    /// try await store.fetch(Person.self, matching: adults)
+    /// ```
+    public init() {
+        self.init(operand: .path([]))
+    }
+}
+
+// MARK: - Operators
+//
+// One extension per non-optional type the database can store, so the compiler rejects filters on anything else.
+// Ordering follows the stored form, which differs from Swift for Decimal (text) and UInt64/UInt above Int64.max (bit pattern).
+
+extension Matcher {
+    internal static func filter(_ lhs: Self, _ op: FilterOperator, _ rhs: V) -> Filter<T> { Filter(.compare(.init(lhs), op, .init(rhs))) }
+    internal static func filter(_ lhs: V, _ op: FilterOperator, _ rhs: Self) -> Filter<T> { Filter(.compare(.init(lhs), op, .init(rhs))) }
+    internal static func filter(_ lhs: Self, _ op: FilterOperator, _ rhs: Self) -> Filter<T> { Filter(.compare(.init(lhs), op, .init(rhs))) }
+}
+
+// MARK: - Membership
+//
+// `[a, b].contains($0.x)` matches values whose property is one of the sequence's elements. As with the operators, there's
+// one set per type the database can store, then a fallback for relationships. An optional property that's nil matches
+// only when the sequence itself has a nil.
+
+extension Sequence {
+    internal func member<T, V>(_ matcher: Matcher<T, V>) -> Filter<T> { Filter(.member(.init(matcher), map { FilterOperand($0) })) }
+}
+
+// MARK: - Collections
+//
+// One set of methods per collection type. Elements aren't constrained, so a collection of something unstorable
+// compiles here and is rejected when the filter runs. `count` and `isEmpty` need nothing here: dynamic member
+// lookup already records `\Array<E>.count`, and the compiler recognizes it.
+
+extension Matcher {
+
+    internal func quantified<E>(_ quantifier: Quantifier, _ predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> {
+        Filter(.quantified(operand, quantifier, predicate(Matcher<E, E>()).node))
+    }
+
+    internal func quantified<E>(_ quantifier: Quantifier, _ predicate: (Matcher<E, E>) -> Matcher<E, Bool>) -> Filter<T> {
+        quantified(quantifier) { Filter(predicate($0)) }
+    }
+
+    internal func containing<E>(_ element: E) -> Filter<T> {
+        Filter(.quantified(operand, .any, .compare(.path([]), .equal, FilterOperand(element))))
+    }
+
+}

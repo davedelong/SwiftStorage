@@ -628,6 +628,27 @@ struct RelationshipFilterTests {
     }
 
     @Test
+    func valueRelationshipIsOneOfSeveralValues() async throws {
+        let places = [ann.address, dan.address]
+        let found = try await names({ places.contains($0.address) }, swift: { places.contains($0.address) })
+        #expect(found == ["Ann", "Dan"])
+        let toys = try await names({ [ball, rope].contains($0.pet.favoriteToy) }, swift: { [ball, rope].contains($0.pet?.favoriteToy) })
+        #expect(toys == ["Ann", "Dan"])
+        let orNone = try await names({ ([nil, ball] as Array<RelToy?>).contains($0.pet.favoriteToy) },
+                                     swift: { [nil, ball].contains($0.pet.flatMap(\.favoriteToy)) })
+        #expect(orNone == ["Ann", "Ben", "Cat"])
+        let neither = try await names({ ![ball, rope].contains($0.pet.favoriteToy) }, swift: { ![ball, rope].contains($0.pet?.favoriteToy) })
+        #expect(neither == ["Ben", "Cat"])
+    }
+
+    @Test
+    func valuesHoldingCollectionsCannotBeSearchedFor() throws {
+        let matcher = Matcher<RelPerson, Array<String>>(operand: .path([.property(\RelPerson.tags)]))
+        let filter = [["swift"]].contains(matcher)
+        #expect(throws: (any Error).self) { try FilterCompiler.compile(filter, schema: try Schema(RelPerson.self)) }
+    }
+
+    @Test
     func relationshipEqualsItself() async throws {
         let found = try await names({ $0.pet == $0.pet }, swift: { $0.pet == $0.pet })
         #expect(found == ["Ann", "Ben", "Cat", "Dan"])

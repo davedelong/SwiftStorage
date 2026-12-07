@@ -306,7 +306,7 @@ struct FilterTests {
         #expect(filters.count == 63)
     }
 
-    // enums that are their own ids fit both the enum and the relationship overloads
+    // enums that are their own ids fit both the enum overloads and the relationship fallback
     @Test
     func identifiableEnumsHaveMembership() throws {
         let p = Matcher<FilterCard, FilterCard>()
