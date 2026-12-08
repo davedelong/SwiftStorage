@@ -122,11 +122,40 @@ public final class LiveQuery<T> {
 }
 
 /// What a live query asks for.
-internal struct LiveRequest<T>: Sendable {
-    var filter: Filter<T>
-    var sort: Array<Sort<T>>
-    var limit: Int?
-    var offset: Int
+package struct LiveRequest<T>: Sendable {
+    package var filter: Filter<T>
+    package var sort: Array<Sort<T>>
+    package var limit: Int?
+    package var offset: Int
+
+    package init(filter: Filter<T>, sort: Array<Sort<T>>, limit: Int?, offset: Int) {
+        self.filter = filter
+        self.sort = sort
+        self.limit = limit
+        self.offset = offset
+    }
+
+    /// Asks for everything if there's no filter.
+    package init(filter: Filter<T>? = nil, sort: (Matcher<T, T>) -> Array<Sort<T>>, limit: Int?, offset: Int) {
+        self.init(filter: filter ?? Filter(and: []), sort: Sort.sorts(sort), limit: limit, offset: offset)
+    }
+
+    /// Equal for requests that find the same values in `store`.
+    ///
+    /// Requests that use Swift functions aren't equal unless they're copies of each other.
+    package func identity(in store: Store) -> LiveRequestIdentity {
+        do {
+            let select = try store.idSelect(filter, sort: sort, limit: limit, offset: offset)
+            return LiveRequestIdentity(sql: select.sql, bindings: select.bindings)
+        } catch {
+            return LiveRequestIdentity(sql: "\(error)", bindings: [])
+        }
+    }
+}
+
+package struct LiveRequestIdentity: Equatable, Sendable {
+    fileprivate let sql: String
+    fileprivate let bindings: Array<SQLiteValue>
 }
 
 /// Gives a query its results, without keeping the query or its actor alive.

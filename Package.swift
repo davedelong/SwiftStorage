@@ -9,6 +9,7 @@ let package = Package(
     products: [
         // Products define the executables and libraries a package produces, making them visible to other packages.
         .library(name: "SwiftStorage", targets: ["SwiftStorage"]),
+        .library(name: "SwiftStorageUI", targets: ["SwiftStorageUI"]),
         .executable(name: "debug", targets: ["debug"])
     ],
     dependencies: [
@@ -22,6 +23,8 @@ let package = Package(
         .target(name: "SwiftStorage", dependencies: [
             .product(name: "SQLiteSyntax", package: "SQLiteSyntax"),
         ]),
+        .target(name: "SwiftStorageUI", dependencies: ["SwiftStorage"]),
         .testTarget(name: "SwiftStorageTests", dependencies: ["SwiftStorage"]),
+        .testTarget(name: "SwiftStorageUITests", dependencies: ["SwiftStorageUI"]),
     ]
 )

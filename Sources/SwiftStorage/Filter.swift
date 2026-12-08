@@ -20,7 +20,7 @@ public struct Filter<T>: Sendable {
     }
 
     /// The filter `build` returns for a value of `T`.
-    internal init(_ build: (Matcher<T, T>) -> Filter<T>) {
+    package init(_ build: (Matcher<T, T>) -> Filter<T>) {
         let root = Matcher<T, T>()
         self = build(root)
         self.root = root.root

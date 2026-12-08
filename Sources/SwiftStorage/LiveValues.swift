@@ -26,6 +26,9 @@ public struct LiveValues<T>: RandomAccessCollection {
     public var startIndex: Int { 0 }
     public var endIndex: Int { results.count }
 
+    /// Identifies a value without loading it.
+    package func rowID(at index: Int) -> LiveRowID { LiveRowID(value: results.rows.ids[index]) }
+
     public subscript(index: Int) -> T {
         do {
             return try results.value(at: index)
@@ -33,6 +36,10 @@ public struct LiveValues<T>: RandomAccessCollection {
             fatalError("Can't load a \(T.self): \(error)")
         }
     }
+}
+
+package struct LiveRowID: Hashable, Sendable {
+    fileprivate let value: SQLiteValue
 }
 
 /// What copies of a `LiveValues` share.
