@@ -94,6 +94,78 @@ struct OuterFilterTests {
         #expect(try await Fix.check({ person in old && person.pets.contains { _ in oldPet } }, swift: { $0.age > 30 && $0.pets.contains { $0.age > 30 } }) == ["José"])
     }
 
+    // MARK: - Ambiguous matchers
+
+    /// Whether compiling `filter`, which wasn't built by a closure, throws because a matcher could mean two people.
+    private func isAmbiguous(_ filter: SwiftStorage.Filter<FixPerson>, sort: Array<Sort<FixPerson>> = []) throws -> Bool {
+        let schema = try Schema(FixPerson.self)
+        do {
+            _ = try FilterCompiler.compile(filter, sort: sort, schema: schema)
+            return false
+        } catch .unsupportedKeyPath(let type, field: "self", let reason) {
+            return ObjectIdentifier(type) == ObjectIdentifier(FixPerson.self) && reason.contains("could be the value being filtered")
+        }
+    }
+
+    @Test
+    func aMatcherUsedOnlyInsideASubqueryThrows() throws {
+        let people = Stored(FixPerson.self)
+        #expect(try isAmbiguous(people.contains { $0.age > person.age }))
+        #expect(try isAmbiguous(people.contains { person.age < $0.age }))
+        #expect(try isAmbiguous(people.contains { _ in person.age > 30 }))
+        #expect(try isAmbiguous(people.allSatisfy { $0.age <= person.age }))
+        #expect(try isAmbiguous(!people.contains { $0.age > person.age }))
+        #expect(try isAmbiguous(people.count { $0.age > person.age } == 0))
+        #expect(try isAmbiguous(people.contains { $0.pets.contains { $0.age > person.age } }))
+        #expect(try isAmbiguous(Stored(FixPet.self).contains { pet in people.contains { $0.favoritePet == pet.name && $0.age > person.age } }))
+    }
+
+    @Test
+    func anotherMatcherOutsideTheSubqueryDoesNotHelp() throws {
+        let other = Matcher<FixPerson, FixPerson>()
+        #expect(try isAmbiguous(other.isActive && Stored(FixPerson.self).contains { $0.age > person.age }))
+        #expect(try isAmbiguous(other.friends.contains { $0.age > person.age }))
+    }
+
+    @Test
+    func ambiguousFiltersThrowFromTheStore() async throws {
+        let store = try await Fix.store()
+        let oldest: SwiftStorage.Filter<FixPerson> = !Stored(FixPerson.self).contains { $0.age > person.age }
+        await #expect(throws: StoreError.self) { try await store.fetch(matching: oldest) }
+        await #expect(throws: StoreError.self) { try await store.first(matching: oldest) }
+        await #expect(throws: StoreError.self) { try await store.count(matching: oldest) }
+        await #expect(throws: StoreError.self) { try await store.exists(matching: oldest) }
+        await #expect(throws: StoreError.self) { try await store.delete(matching: oldest) }
+        await #expect(throws: StoreError.self) { try await store.deleteAll(matching: oldest) }
+        // in particular, nothing was deleted
+        #expect(try await store.count(FixPerson.self) == 4)
+    }
+
+    @Test
+    func unambiguousMatchersDoNotThrow() throws {
+        let people = Stored(FixPerson.self)
+        // used outside the subquery too, in the filter or a sort
+        #expect(try isAmbiguous(person.isActive && people.contains { $0.age > person.age }) == false)
+        #expect(try isAmbiguous(person.friends.contains { $0.age > person.age }) == false)
+        #expect(try isAmbiguous(people.contains { $0.age > person.age }, sort: [person.name.ascending()]) == false)
+        // the subquery is over another type
+        #expect(try isAmbiguous(Stored(FixPet.self).contains { $0.age > person.age }) == false)
+        let pet = Matcher<FixPet, FixPet>()
+        #expect(try isAmbiguous(person.pets.contains { _ in pet.age > 3 }) == false)
+        // built by a closure, whose argument is the only name for the outer person
+        #expect(try isAmbiguous(Filter { p in people.contains { $0.age > p.age } }) == false)
+        #expect(try isAmbiguous(Filter { _ in people.contains { _ in person.age > 30 } }) == false)
+    }
+
+    @Test
+    func sortsAreCheckedToo() throws {
+        let everyone = SwiftStorage.Filter<FixPerson>(and: [])
+        let older: Matcher<FixPerson, Int> = Stored(FixPerson.self).count { $0.age > person.age }
+        #expect(try isAmbiguous(everyone, sort: [older.ascending()]))
+        // a closure's sort isn't ambiguous, even when the filter wasn't built by one
+        #expect(try isAmbiguous(everyone, sort: Sort.sorts { p in [p.friends.count { _ in person.age > 30 }.ascending()] }) == false)
+    }
+
     @Test
     func anUnrelatedTypeThrows() throws {
         let item = Matcher<FixItem, FixItem>()

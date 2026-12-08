@@ -114,6 +114,9 @@ extension Matcher where V == T {
     /// let adults = person.age >= 18 && person.nickname == nil
     /// try await store.fetch(Person.self, matching: adults)
     /// ```
+    ///
+    /// A filter like this throws if it uses `person` only inside a nested closure that's also about a `Person`, because
+    /// `person` could mean either one. Write the whole filter in a closure instead, and use the closure's argument.
     public init() {
         self.init(operand: .path(FilterPath(root: FilterRoot(T.self), [])))
     }

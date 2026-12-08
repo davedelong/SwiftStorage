@@ -36,6 +36,8 @@ internal struct FilterCompiler {
     private var aliasCount = 0
     // the query being built is last: the fetch itself, then one per enclosing EXISTS
     private var queries = Array<Query>()
+    // a closure named the value being filtered, so nothing else can mean it
+    private var isRootNamed = false
 
     init(schema: Schema, root: TypeDescriptor) throws(StoreError) {
         guard let table = schema.directTable(for: root.id) else { throw .typeNotPartOfSchema(root.rawType) }
@@ -57,8 +59,13 @@ internal struct FilterCompiler {
         for sort in sort {
             queries[0].names.formUnion(sort.root.map { [$0] } ?? sort.operand.outermostRoots.filter { $0.type == root })
         }
+        isRootNamed = filterRoot != nil
         let condition = try expression(for: node)
-        let orderBy = try sort.map { sort throws(StoreError) in try term(for: sort) }
+        var orderBy = Array<OrderingTerm>()
+        for sort in sort {
+            isRootNamed = sort.root != nil
+            orderBy.append(try term(for: sort))
+        }
         let query = queries.removeLast()
 
         let rootTable = TableOrSubquery.tableName(tableName: table.tableName)
@@ -141,6 +148,10 @@ internal struct FilterCompiler {
         // a filter built ahead of time, which applies to the nearest value of its type
         guard let index = queries.lastIndex(where: { $0.root.type == root.type }) else {
             throw .unsupportedKeyPath(root.type.rawType, field: "self", reason: "it isn't the value being filtered, or one of its elements")
+        }
+        // unless it could as easily mean the value being filtered
+        if index > 0, isRootNamed == false, queries[0].root.type == root.type {
+            throw .unsupportedKeyPath(root.type.rawType, field: "self", reason: "it could be the value being filtered or an element of a collection; write the filter in a closure, and use the closure's argument")
         }
         queries[index].names.insert(root)
         return queries[index].root
