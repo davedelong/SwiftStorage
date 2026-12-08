@@ -189,7 +189,7 @@ extension Store {
     }
 
     /// Selects the ids of the values `filter` matches.
-    internal nonisolated func idSelect<T>(_ filter: Filter<T>, sort: Array<Sort<T>> = [], limit: Int? = nil, offset: Int = 0) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
+    internal func idSelect<T>(_ filter: Filter<T>, sort: Array<Sort<T>> = [], limit: Int? = nil, offset: Int = 0) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
         precondition(limit ?? 0 >= 0, "A limit can't be negative")
         precondition(offset >= 0, "An offset can't be negative")
 
