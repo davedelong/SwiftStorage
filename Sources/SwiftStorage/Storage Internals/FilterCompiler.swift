@@ -408,6 +408,17 @@ internal struct FilterCompiler {
         }
     }
 
+    private func arithmetic(_ l: Expression, _ op: ArithmeticOperator, _ r: Expression) -> Expression {
+        switch op {
+            case .add: return l + r
+            case .subtract: return l - r
+            case .multiply: return l * r
+            case .divide: return l / r
+            case .remainder: return l % r
+            case .concatenate: return .binaryOperator(l, .concat, r)
+        }
+    }
+
     private mutating func membership(_ lhs: FilterOperand, in values: Array<FilterOperand>) throws(StoreError) -> Expression {
         // stored values have no single column to look up in a list, so each is compared in turn
         if values.contains(where: { if case .record = $0 { return true } else { return false } }) {
@@ -539,6 +550,10 @@ internal struct FilterCompiler {
                 // ==, not IS: whether a nil is empty is nil
                 let v = try self.operand(value)
                 return ResolvedOperand(expression: v.expression == bind(empty), canBeNull: v.canBeNull)
+            case .arithmetic(let lhs, let op, let rhs):
+                let l = try self.operand(lhs)
+                let r = try self.operand(rhs)
+                return ResolvedOperand(expression: arithmetic(l.expression, op, r.expression), canBeNull: l.canBeNull || r.canBeNull)
             case .member(_, let keyPath):
                 throw .unsupportedKeyPath(root.rawType, field: "\(keyPath)", reason: "only stored properties can be followed")
         }

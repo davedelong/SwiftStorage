@@ -103,6 +103,12 @@ internal enum FilterOperator: Sendable, Equatable {
     case contains, hasPrefix, hasSuffix
 }
 
+internal enum ArithmeticOperator: Sendable, Equatable {
+    case add, subtract, multiply, divide, remainder
+    /// Joins two strings.
+    case concatenate
+}
+
 /// One step of a path: a stored property, or the value for a dictionary key.
 internal enum PathComponent: Sendable {
     case property(AnyKeyPath)
@@ -132,6 +138,8 @@ internal indirect enum FilterOperand: Sendable {
     case sqlFunction(String, Array<FilterOperand>)
     /// Whether the operand equals the empty value of its type; nil where it's nil.
     case isEmpty(FilterOperand, SQLiteValue)
+    /// A calculation; nil where either side is.
+    case arithmetic(FilterOperand, ArithmeticOperator, FilterOperand)
     /// A value of a stored type, which a relationship can be compared to.
     case record(TypeDescriptor, RecordValue)
 
