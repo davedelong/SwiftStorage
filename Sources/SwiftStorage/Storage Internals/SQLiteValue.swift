@@ -17,6 +17,8 @@ internal enum SQLiteValue: Hashable, Sendable {
     case blob(Data)
     /// Not stored: a filter's regex, only ever bound to a statement.
     case regex(FilterRegex)
+    /// Not stored: a Swift function a filter calls, only ever bound to a statement.
+    case function(FilterFunction)
 
     /// Converts a value of one of the schema's primitive types (or an optional of one). Returns `nil` for anything else.
     init?(primitive value: Any) {
@@ -92,6 +94,46 @@ extension SQLiteValue {
                 }
             case .regex(let regex):
                 return regex.bind(to: statement, at: index)
+            case .function(let function):
+                return function.bind(to: statement, at: index)
+        }
+    }
+
+    /// Makes this the result of the SQL function running in `context`.
+    func returnResult(to context: OpaquePointer?) {
+        switch self {
+            case .null:
+                sqlite3_result_null(context)
+            case .integer(let i):
+                sqlite3_result_int64(context, i)
+            case .real(let d):
+                sqlite3_result_double(context, d)
+            case .text(let s):
+                sqlite3_result_text(context, s, Int32(s.utf8.count), SQLITE_TRANSIENT)
+            case .blob(let d):
+                if d.isEmpty { return sqlite3_result_zeroblob(context, 0) }
+                d.withUnsafeBytes { sqlite3_result_blob(context, $0.baseAddress, Int32($0.count), SQLITE_TRANSIENT) }
+            case .regex, .function:
+                sqlite3_result_error(context, "A filter's functions can only be bound", -1)
+        }
+    }
+
+    /// An argument to a SQL function.
+    init(value: OpaquePointer?) {
+        switch sqlite3_value_type(value) {
+            case SQLITE_INTEGER:
+                self = .integer(sqlite3_value_int64(value))
+            case SQLITE_FLOAT:
+                self = .real(sqlite3_value_double(value))
+            case SQLITE_TEXT:
+                let bytes = sqlite3_value_text(value)
+                let count = Int(sqlite3_value_bytes(value))
+                self = .text(bytes.map { String(decoding: UnsafeBufferPointer(start: $0, count: count), as: UTF8.self) } ?? "")
+            case SQLITE_BLOB:
+                let count = Int(sqlite3_value_bytes(value))
+                self = .blob(sqlite3_value_blob(value).map { Data(bytes: $0, count: count) } ?? Data())
+            default:
+                self = .null
         }
     }
 
@@ -159,7 +201,7 @@ extension SQLiteValue {
                 }
             case .blob(let d):
                 if type is Data.Type { return d }
-            case .null, .regex:
+            case .null, .regex, .function:
                 return nil
         }
 

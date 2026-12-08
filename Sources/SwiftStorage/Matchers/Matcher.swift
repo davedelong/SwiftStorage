@@ -30,7 +30,7 @@ public struct Matcher<T, V>: Sendable {
     }
 
     // Every V gets this, since the type system can't tell a stored type from a primitive;
-    // following a primitive's property (like `$0.name.count`) throws when the filter runs.
+    // following a primitive's property throws when the filter runs, apart from `count` and `isEmpty` of text and data.
     public subscript<X>(dynamicMember keyPath: KeyPath<V, X>) -> Matcher<T, X> {
         appending(keyPath)
     }
@@ -62,6 +62,7 @@ public struct Matcher<T, V>: Sendable {
     }
 
     private func appending<X>(_ keyPath: AnyKeyPath) -> Matcher<T, X> {
+        if let computed = FilterOperand.computed(keyPath, of: operand) { return Matcher<T, X>(operand: computed) }
         if case .path(let components) = operand {
             return Matcher<T, X>(operand: .path(components + [.property(keyPath)]))
         }

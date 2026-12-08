@@ -526,6 +526,17 @@ internal struct FilterCompiler {
                 let v = try self.operand(value)
                 let f = try self.operand(fallback)
                 return ResolvedOperand(expression: function("coalesce", v.expression, f.expression), canBeNull: v.canBeNull && f.canBeNull)
+            case .call(let swift, let arguments):
+                let resolved = try arguments.map { argument throws(StoreError) in try self.operand(argument) }
+                return ResolvedOperand(expression: call(swift, resolved.map(\.expression)), canBeNull: resolved.contains(where: \.canBeNull))
+            case .sqlFunction(let name, let arguments):
+                let resolved = try arguments.map { argument throws(StoreError) in try self.operand(argument) }
+                return ResolvedOperand(expression: .function(Name(name), .arguments(expressions: List(resolved.map(\.expression))), nil, nil),
+                                       canBeNull: resolved.contains(where: \.canBeNull))
+            case .isEmpty(let value, let empty):
+                // ==, not IS: whether a nil is empty is nil
+                let v = try self.operand(value)
+                return ResolvedOperand(expression: v.expression == bind(empty), canBeNull: v.canBeNull)
             case .member(_, let keyPath):
                 throw .unsupportedKeyPath(root.rawType, field: "\(keyPath)", reason: "only stored properties can be followed")
         }
@@ -691,8 +702,12 @@ internal struct FilterCompiler {
             case .real(let d): return .real(d)
             case .text(let s): return .string(s)
             case .blob(let d): return .blob(d)
-            case .regex: preconditionFailure("A regex can only be bound")
+            case .regex, .function: preconditionFailure("A filter's functions can only be bound")
         }
+    }
+
+    private mutating func call(_ swift: FilterFunction, _ arguments: Array<Expression>) -> Expression {
+        .function(Name(FilterFunction.sqlName), .arguments(expressions: List([bind(.function(swift))] + arguments)), nil, nil)
     }
 
     private func function(_ name: String, _ arguments: Expression...) -> Expression {

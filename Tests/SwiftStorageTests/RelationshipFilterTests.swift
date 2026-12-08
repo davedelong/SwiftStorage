@@ -906,14 +906,14 @@ struct RelationshipFilterTests {
 
     @Test
     func propertiesOfPrimitivesThrow() throws {
-        let error = try compileError { $0.name.count == 3 }
+        let error = try compileError { $0.name.utf8.count == 3 }
         guard case .unsupportedKeyPath(_, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(field == "name")
     }
 
     @Test
     func propertiesOfPrimitivesPastAHopThrow() throws {
-        let error = try compileError { $0.address.city.count == 3 }
+        let error = try compileError { $0.address.city.utf8.count == 3 }
         guard case .unsupportedKeyPath(let type, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(ObjectIdentifier(type) == ObjectIdentifier(RelAddress.self))
         #expect(field == "city")
@@ -960,7 +960,7 @@ struct RelationshipFilterTests {
 
     @Test
     func propertiesOfACoalescedValueThrow() throws {
-        let error = try compileError { ($0.pet.name ?? "").count == 3 }
+        let error = try compileError { ($0.pet.name ?? "").utf8.count == 3 }
         guard case .unsupportedKeyPath = error else { Issue.record("got \(String(describing: error))"); return }
     }
 

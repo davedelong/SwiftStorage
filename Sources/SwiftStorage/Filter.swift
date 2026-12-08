@@ -126,6 +126,12 @@ internal indirect enum FilterOperand: Sendable {
     case coalesce(FilterOperand, FilterOperand)
     /// A property of something that isn't a stored property (like the result of `??`); compiling the filter throws.
     case member(FilterOperand, AnyKeyPath)
+    /// The result of calling a Swift function with the operands' values.
+    case call(FilterFunction, Array<FilterOperand>)
+    /// The result of one of SQLite's functions.
+    case sqlFunction(String, Array<FilterOperand>)
+    /// Whether the operand equals the empty value of its type; nil where it's nil.
+    case isEmpty(FilterOperand, SQLiteValue)
     /// A value of a stored type, which a relationship can be compared to.
     case record(TypeDescriptor, RecordValue)
 
@@ -135,6 +141,17 @@ internal indirect enum FilterOperand: Sendable {
 
     init<V>(_ value: V) {
         self = FilterOperand.encode(value, as: TypeDescriptor.for(V.self))
+    }
+
+    /// The value of a primitive's computed property, for the few the database can work out.
+    static func computed(_ keyPath: AnyKeyPath, of operand: FilterOperand) -> FilterOperand? {
+        switch keyPath {
+            case \String.count: return .call(.characterCount, [operand])
+            case \String.isEmpty: return .isEmpty(operand, .text(""))
+            case \Data.count: return .sqlFunction("length", [operand])
+            case \Data.isEmpty: return .isEmpty(operand, .blob(Data()))
+            default: return nil
+        }
     }
 
     private static func encode(_ value: Any, as type: TypeDescriptor) -> FilterOperand {
