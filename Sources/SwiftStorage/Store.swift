@@ -43,6 +43,8 @@ public actor Store {
     }
 
     /// Opens (or creates) the database at `location` and creates any of the schema's tables that don't exist yet.
+    ///
+    /// Only one store in a process can have a file open. Opening it again throws `StoreError.alreadyOpen` until the first store is deallocated.
     public init(schema: Schema, location: Location = .memory) throws(StoreError) {
         self.schema = schema
         self.location = location
@@ -50,7 +52,7 @@ public actor Store {
         self.migrator = DefaultMigrator()
 
         do {
-            let connection = try Connection(location: location)
+            let connection = try OpenFile.connect(to: location)
             self.connection = connection
             
             let existingTables = try self.connection.tableDefinitions

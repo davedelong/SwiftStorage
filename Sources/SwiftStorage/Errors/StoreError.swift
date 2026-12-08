@@ -5,11 +5,16 @@
 //  Created by Dave DeLong on 11/28/26.
 //
 
+import Foundation
+
 public enum StoreError: Error {
     
     case schema(SchemaError)
     
     case sqlite(SQLiteError)
+    
+    /// Another store in this process has the database file open.
+    case alreadyOpen(URL)
     
     /// A table the schema needs already exists in the database, but with an incompatible definition.
     case incompatibleTable(String, Array<TableIncompatibility>)

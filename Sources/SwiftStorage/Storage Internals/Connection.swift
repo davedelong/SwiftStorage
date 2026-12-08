@@ -34,6 +34,9 @@ internal final class Connection: SQLExecutor {
     
     let maximumParameterCount: Int
     
+    /// The file a store has open. It's released after `deinit` closes the handle.
+    var file: OpenFile?
+    
     // in the order they were registered
     private var tracers = Array<(id: StatementTracerID, trace: StatementTracer)>()
     

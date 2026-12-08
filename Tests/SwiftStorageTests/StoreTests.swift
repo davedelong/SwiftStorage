@@ -75,6 +75,119 @@ struct StoreTests {
         }
     }
 
+    // MARK: - One store per file
+
+    @Test
+    func fileAlreadyOpenThrows() async throws {
+        try await withTemporaryDatabase { url in
+            let store = try Store(schema: try Schema(SchemaPerson.self), location: .file(url))
+            for _ in 1 ... 2 {
+                // a failed attempt doesn't make the file available
+                #expect(try isAlreadyOpen(url))
+            }
+            // the second store's table wasn't added
+            #expect(try await store.sqlTableNames == ["Q_SchemaPerson"])
+        }
+    }
+
+    @Test
+    func fileAlreadyOpenAtAnotherPathThrows() throws {
+        try withTemporaryDatabase { url in
+            let manager = FileManager.default
+            let directory = url.deletingLastPathComponent()
+            let link = directory.appending(path: "link.sqlite")
+            let folder = directory.appending(path: "folder", directoryHint: .isDirectory)
+            let folderLink = directory.appending(path: "folderLink")
+
+            let store = try Store(schema: try Schema(SchemaPerson.self), location: .file(url))
+            try manager.createSymbolicLink(at: link, withDestinationURL: url)
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            try manager.createSymbolicLink(at: folderLink, withDestinationURL: directory)
+
+            #expect(try isAlreadyOpen(link))
+            #expect(try isAlreadyOpen(folder.appending(path: "../store.sqlite")))
+            #expect(try isAlreadyOpen(folderLink.appending(path: "store.sqlite")))
+            withExtendedLifetime(store) { }
+        }
+    }
+
+    @Test
+    func fileCanBeReopenedOnceItsStoreIsGone() throws {
+        try withTemporaryDatabase { url in
+            var store: Store? = try Store(schema: try Schema(SchemaPerson.self), location: .file(url))
+            #expect(try isAlreadyOpen(url))
+            withExtendedLifetime(store) { }
+
+            store = nil
+            #expect(try isAlreadyOpen(url) == false)
+        }
+    }
+
+    @Test
+    func fileCanBeReopenedAfterAStoreFailsToOpen() throws {
+        try withTemporaryDatabase { url in
+            try seed(url, "CREATE TABLE Q_SchemaPerson (id INTEGER NOT NULL PRIMARY KEY, nickname TEXT) STRICT")
+            for _ in 1 ... 2 {
+                // the same failure both times, rather than the file being open
+                #expect(try storeFailure(schema: try Schema(SchemaPerson.self), url: url) != nil)
+            }
+        }
+        try withTemporaryDatabase { url in
+            try Data("This isn't a database, but it's long enough to look like one might be here.".utf8).write(to: url)
+            #expect(throws: StoreError.self) { try Store(schema: try Schema(SchemaPerson.self), location: .file(url)) }
+            try FileManager.default.removeItem(at: url)
+            #expect(try isAlreadyOpen(url) == false)
+        }
+    }
+
+    @Test
+    func differentFilesCanBeOpenAtOnce() throws {
+        try withTemporaryDatabase { url in
+            let store = try Store(schema: try Schema(SchemaPerson.self), location: .file(url))
+            let other = try Store(schema: try Schema(SchemaPerson.self), location: .file(url.deletingLastPathComponent().appending(path: "other.sqlite")))
+            withExtendedLifetime((store, other)) { }
+        }
+    }
+
+    @Test
+    func replacedFileCanBeOpened() throws {
+        try withTemporaryDatabase { url in
+            let store = try Store(schema: try Schema(SchemaPerson.self), location: .file(url))
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(at: URL(filePath: url.path(percentEncoded: false) + suffix))
+            }
+            #expect(try isAlreadyOpen(url) == false)
+            withExtendedLifetime(store) { }
+        }
+    }
+
+    @Test
+    func memoryStoresAreIndependent() async throws {
+        let a = try Store(schema: try Schema(SchemaPerson.self))
+        let b = try Store(schema: try Schema(SchemaNote.self))
+        #expect(try await a.sqlTableNames == ["Q_SchemaPerson"])
+        #expect(try await b.sqlTableNames == ["Q_SchemaNote"])
+    }
+
+    @Test
+    func onlyOneOfManyStoresOpensAFile() async throws {
+        try await withTemporaryDatabase { url in
+            let stores = await withTaskGroup(of: Result<Store, any Error>.self) { group in
+                for _ in 0 ..< 20 {
+                    group.addTask { Result { try Store(schema: try Schema(SchemaPerson.self), location: .file(url)) } }
+                }
+                return await group.reduce(into: []) { $0.append($1) }
+            }
+            #expect(stores.count { (try? $0.get()) != nil } == 1)
+            for case .failure(let error) in stores {
+                guard case .alreadyOpen(url) = error as? StoreError else {
+                    Issue.record(error)
+                    continue
+                }
+            }
+        }
+    }
+
     // MARK: - Migrating existing tables
     // The decisions themselves are covered by TableDiffTests; these check that the store applies them.
     // SchemaPerson's table is `id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL, nickname TEXT`, STRICT
@@ -175,6 +288,17 @@ struct StoreTests {
             return nil
         } catch .incompatibleTable(let table, let problems) {
             return (table, problems)
+        }
+    }
+
+    /// Whether another store already has the database at `url` open. If not, this opens one briefly.
+    private func isAlreadyOpen(_ url: URL) throws -> Bool {
+        do {
+            _ = try Store(schema: try Schema(SchemaPerson.self, SchemaNote.self), location: .file(url))
+            return false
+        } catch StoreError.alreadyOpen(let file) {
+            #expect(file == url)
+            return true
         }
     }
 

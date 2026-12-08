@@ -53,6 +53,7 @@ A type that is `Identifiable` with a *stored* `id` property is uniquely referenc
 
 ## Caveats
 
+- Only one `Store` in a process can have a particular database file open
 - Simple migrations: optional fields can be added, and non-`id` fields may be removed. Just about everything else is an error
 - Deletion logic may change
     - if you delete an `Identifiable` object that is referenced by another type, should that deletion A) fail, because the other object requires it (current behavior) or B) also delete the other object?
