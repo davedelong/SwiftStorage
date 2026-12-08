@@ -32,10 +32,14 @@ internal struct ValueDeleter {
             throw StoreError.typeNotPartOfSchema(type.rawType)
         }
 
+        add([id], from: table)
+    }
+
+    mutating func add(_ newIDs: Array<SQLiteValue>, from table: StoredTable) {
         if let index = ids.firstIndex(where: { $0.table.kind == table.kind }) {
-            ids[index].ids.append(id)
-        } else {
-            ids.append((table, [id]))
+            ids[index].ids.append(contentsOf: newIDs)
+        } else if newIDs.isEmpty == false {
+            ids.append((table, newIDs))
         }
     }
 

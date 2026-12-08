@@ -1,0 +1,268 @@
+//
+//  StoreQueryTests.swift
+//  ORM
+//
+//  Created by Dave DeLong on 12/7/26.
+//
+
+import Foundation
+import Testing
+@testable import SwiftStorage
+
+struct QueryOwner: Identifiable, Equatable {
+    let id: Int
+    var name: String
+    /// Can't be deleted while its owner is stored.
+    var car: QueryCar
+    var spare: QueryCar? = nil
+    var rentals = Array<QueryCar>()
+    var address = FixAddress()
+}
+
+struct QueryCar: Identifiable, Equatable {
+    let id: String
+    var wheels = 4
+}
+
+/// Counting, finding one, and deleting what a filter matches.
+struct StoreQueryTests {
+
+    private func code(_ error: StoreError) -> String { String("\(error)".prefix { $0 != "(" }) }
+
+    private func expectNotInSchema(_ body: () async throws(StoreError) -> Void, sourceLocation: SourceLocation = #_sourceLocation) async {
+        do throws(StoreError) {
+            try await body()
+            Issue.record("expected an error", sourceLocation: sourceLocation)
+        } catch {
+            #expect(code(error) == "typeNotPartOfSchema", sourceLocation: sourceLocation)
+        }
+    }
+
+    // MARK: - Count
+
+    @Test
+    func count() async throws {
+        let store = try await Fix.store()
+        #expect(try await store.count(FixPerson.self) == 4)
+        #expect(try await store.count(FixPerson.self) { $0.age >= 18 } == 3)
+        #expect(try await store.count(FixPerson.self) { $0.isActive } == 2)
+        #expect(try await store.count(FixPerson.self) { $0.age > 1000 } == 0)
+        let p = Matcher<FixPerson, FixPerson>()
+        #expect(try await store.count(matching: p.age == 17 || p.age == 18) == 2)
+        // a type that's only stored as part of another
+        #expect(try await store.count(FixPet.self) == 3)
+    }
+
+    @Test
+    func joinsDoNotRepeatValues() async throws {
+        let store = try await Fix.store()
+        #expect(try await store.count(FixPerson.self) { $0.address.city != "" && $0.pet.name != "x" && $0.scores["math"] != 1 && $0.pets.last.age != 0 } == 4)
+        #expect(try await store.count(FixPerson.self) { $0.pets.contains { $0.age > 1 } } == 2)
+    }
+
+    @Test
+    func countOfAnEmptyStore() async throws {
+        let store = try Store(schema: try Schema(FixPerson.self))
+        #expect(try await store.count(FixPerson.self) == 0)
+        #expect(try await store.count(FixPerson.self) { $0.age > 0 } == 0)
+    }
+
+    // MARK: - Exists
+
+    @Test
+    func exists() async throws {
+        let store = try await Fix.store()
+        #expect(try await store.exists(FixPerson.self))
+        #expect(try await store.exists(FixPerson.self) { $0.name == "Ann" })
+        #expect(try await store.exists(FixPerson.self) { $0.name == "Zed" } == false)
+        #expect(try await store.exists(FixPerson.self) { $0.isActive })
+        let p = Matcher<FixPerson, FixPerson>()
+        #expect(try await store.exists(matching: p.age == 1) == false)
+    }
+
+    @Test
+    func existsInAnEmptyStore() async throws {
+        let store = try Store(schema: try Schema(FixPerson.self))
+        #expect(try await store.exists(FixPerson.self) == false)
+        #expect(try await store.exists(FixPerson.self) { _ in Filter(and: []) } == false)
+    }
+
+    // MARK: - First
+
+    @Test
+    func first() async throws {
+        let store = try await Fix.store()
+        #expect(try await store.first(FixPerson.self) == Fix.ann)
+        #expect(try await store.first(FixPerson.self) { $0.age.descending() } == Fix.josé)
+        #expect(try await store.first(FixPerson.self, where: { $0.age < 20 }) == Fix.ben)
+        #expect(try await store.first(FixPerson.self, where: { $0.isActive }) == Fix.ann)
+        #expect(try await store.first(FixPerson.self, sort: { $0.age.descending() }, where: { $0.age < 20 }) == Fix.family)
+        #expect(try await store.first(FixPerson.self, sort: { $0.age.descending() }, where: { $0.isActive }) == Fix.josé)
+        #expect(try await store.first(FixPerson.self, where: { $0.age > 1000 }) == nil)
+        let p = Matcher<FixPerson, FixPerson>()
+        #expect(try await store.first(matching: p.age < 20, sort: [p.age.descending()]) == Fix.family)
+    }
+
+    @Test
+    func aTrailingClosureIsTheFilterOrTheSort() async throws {
+        // whichever it returns
+        let store = try await Fix.store()
+        #expect(try await store.first(FixPerson.self) { $0.name == "ben" } == Fix.ben)
+        #expect(try await store.first(FixPerson.self) { $0.name.descending() } == Fix.family)
+    }
+
+    @Test
+    func firstOfAnEmptyStore() async throws {
+        let store = try Store(schema: try Schema(FixPerson.self))
+        #expect(try await store.first(FixPerson.self) == nil)
+    }
+
+    // MARK: - Delete
+
+    private func owners() async throws -> Store {
+        let store = try Store(schema: try Schema(QueryOwner.self))
+        let cars = ["a", "b", "c", "d"].map { QueryCar(id: $0) }
+        try await store.save(QueryOwner(id: 1, name: "Al", car: cars[0], spare: cars[3], rentals: [cars[2], cars[3]], address: FixAddress(city: "Rome")),
+                             QueryOwner(id: 2, name: "Bo", car: cars[1], address: FixAddress(city: "Oslo")),
+                             QueryCar(id: "bike", wheels: 2))
+        return store
+    }
+
+    @Test
+    func deletesWhatMatches() async throws {
+        let store = try await Fix.store()
+        #expect(try await store.delete(FixPerson.self) { $0.age < 20 } == 2)
+        #expect(try await store.fetchAll(FixPerson.self).map(\.name) == ["Ann", "José"])
+        #expect(try await store.delete(FixPerson.self) { $0.age < 20 } == 0)
+        #expect(try await store.count(FixPerson.self) == 2)
+    }
+
+    @Test
+    func deletesByProperty() async throws {
+        let store = try await Fix.store()
+        #expect(try await store.delete(FixPerson.self) { $0.isActive } == 2)
+        #expect(try await store.fetchAll(FixPerson.self).map(\.name) == ["ben", "👨‍👩‍👧"])
+    }
+
+    @Test
+    func deletesWithAFilterBuiltAheadOfTime() async throws {
+        let store = try await Fix.store()
+        let p = Matcher<FixPerson, FixPerson>()
+        #expect(try await store.delete(matching: p.name == "Ann") == 1)
+        #expect(try await store.delete(FixPerson.self, matching: Filter(and: [])) == 3)
+        #expect(try await store.exists(FixPerson.self) == false)
+    }
+
+    @Test
+    func theCountCanBeIgnored() async throws {
+        let store = try await Fix.store()
+        try await store.delete(FixPerson.self) { $0.name == "Ann" }
+        #expect(try await store.count(FixPerson.self) == 3)
+    }
+
+    @Test
+    func anythingAFilterCanDo() async throws {
+        let store = try await Fix.store()
+        #expect(try await store.delete(FixPerson.self) { $0.address.city == "Boston" || $0.pets.contains { $0.name == "Tom" } } == 2)
+        #expect(try await store.fetchAll(FixPerson.self).map(\.name) == ["ben", "👨‍👩‍👧"])
+        // nothing has these pets anymore
+        #expect(try await store.delete(FixPet.self) { $0.referrers(\FixPerson.pets).isEmpty } == 3)
+    }
+
+    @Test
+    func collectionsLoseDeletedValues() async throws {
+        let store = try await Fix.store()
+        try await store.delete(FixPerson.self) { $0.name == "Ann" }
+        #expect(try await store.first(FixPerson.self, where: { $0.name == "José" })?.friends.map(\.name) == ["ben"])
+
+        let owners = try await owners()
+        #expect(try await owners.delete(QueryCar.self) { $0.id == "d" } == 1)
+        let al = try await owners.first(QueryOwner.self, where: { $0.name == "Al" })
+        #expect(al?.spare == nil)
+        #expect(al?.rentals.map(\.id) == ["c"])
+    }
+
+    @Test
+    func valuesItHoldsAreDeleted() async throws {
+        let store = try await owners()
+        #expect(try await store.count(FixAddress.self) == 2)
+        try await store.delete(QueryOwner.self) { $0.name == "Al" }
+        #expect(try await store.fetchAll(FixAddress.self).map(\.city) == ["Oslo"])
+        // but not Identifiable ones
+        #expect(try await store.count(QueryCar.self) == 5)
+    }
+
+    @Test
+    func aRequiredValueIsNotDeleted() async throws {
+        let store = try await owners()
+        do {
+            try await store.delete(QueryCar.self) { $0.wheels > 0 }
+            Issue.record("expected an error")
+        } catch {
+            #expect(code(error) == "cannotDelete")
+        }
+        // not even the ones that could have been
+        #expect(try await store.count(QueryCar.self) == 5)
+        #expect(try await store.count(QueryOwner.self) == 2)
+
+        #expect(try await store.delete(QueryCar.self) { $0.wheels == 2 } == 1)
+        try await store.delete(QueryOwner.self) { $0.name == "Al" }
+        #expect(try await store.delete(QueryCar.self) { $0.id != "b" } == 3)
+    }
+
+    @Test
+    func manyValues() async throws {
+        // more than fit in one statement's parameters
+        let store = try Store(schema: try Schema(QueryCar.self))
+        for start in stride(from: 0, to: 35_000, by: 5_000) {
+            _ = try await store.rows("INSERT INTO Q_QueryCar (id, wheels) WITH RECURSIVE n(i) AS (SELECT \(start) UNION ALL SELECT i + 1 FROM n WHERE i < \(start + 4_999)) SELECT 'car' || i, i FROM n")
+        }
+        #expect(try await store.delete(QueryCar.self) { $0.wheels >= 10 } == 34_990)
+        #expect(try await store.count(QueryCar.self) == 10)
+    }
+
+    @Test
+    func aBadFilterDeletesNothing() async throws {
+        let store = try await Fix.store()
+        do {
+            try await store.delete(FixPerson.self) { $0.hashName == "x" || $0.age > 0 }
+            Issue.record("expected an error")
+        } catch {
+            #expect(code(error) == "unknownKeyPath")
+        }
+        #expect(try await store.count(FixPerson.self) == 4)
+    }
+
+    // MARK: - All of them
+
+    @Test
+    func typesMustBeStored() async throws {
+        let store = try await Fix.store()
+        await expectNotInSchema { () throws(StoreError) in _ = try await store.count(QueryCar.self) }
+        await expectNotInSchema { () throws(StoreError) in _ = try await store.exists(QueryCar.self) { $0.wheels == 4 } }
+        await expectNotInSchema { () throws(StoreError) in _ = try await store.first(QueryCar.self) }
+        await expectNotInSchema { () throws(StoreError) in _ = try await store.delete(QueryCar.self) { $0.wheels == 4 } }
+    }
+
+    @MainActor
+    private final class Model {
+        var name = "Ann"
+        func count(_ store: Store) async throws -> Array<Int> {
+            let first = try await store.first(FixPerson.self, where: { $0.name == name })
+            let count = try await store.count(FixPerson.self) { $0.name == name }
+            let exists = try await store.exists(FixPerson.self) { $0.name == name }
+            let deleted = try await store.delete(FixPerson.self) { $0.name == name }
+            return [first?.id ?? 0, count, exists ? 1 : 0, deleted]
+        }
+    }
+
+    @MainActor
+    @Test
+    func closuresCanUseMainActorState() async throws {
+        #expect(try await Model().count(try await Fix.store()) == [1, 1, 1, 1])
+    }
+}
+
+extension FixPerson {
+    fileprivate var hashName: String { name }
+}
