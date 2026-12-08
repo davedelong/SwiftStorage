@@ -197,6 +197,9 @@ internal protocol CollectionSizeKeyPaths {
 }
 
 internal protocol ArrayType: CollectionSizeKeyPaths {
+    /// What a filter records for `first` and `last`, so they can be recognized.
+    static var firstKeyPath: AnyKeyPath { get }
+    static var lastKeyPath: AnyKeyPath { get }
     static var elementType: Any.Type { get }
     static func make(from elements: Array<Any>) -> Any?
     var anyElements: Array<Any> { get }
@@ -212,6 +215,10 @@ internal protocol DictionaryType: CollectionSizeKeyPaths {
     /// What a filter records for `keys` and `values`, so the compiler can recognize them.
     static var keysKeyPath: AnyKeyPath { get }
     static var valuesKeyPath: AnyKeyPath { get }
+    /// What a filter records for the `key` and `value` of one of the dictionary's elements.
+    static var elementKeyKeyPath: AnyKeyPath { get }
+    static var elementValueKeyPath: AnyKeyPath { get }
+    static var elementType: Any.Type { get }
     static var keyType: Any.Type { get }
     static var valueType: Any.Type { get }
     static func make(from pairs: Array<(Any, Any)>) -> Any?
@@ -219,6 +226,8 @@ internal protocol DictionaryType: CollectionSizeKeyPaths {
 }
 
 extension Array: ArrayType {
+    static var firstKeyPath: AnyKeyPath { \Self.first }
+    static var lastKeyPath: AnyKeyPath { \Self.last }
     static var countKeyPath: AnyKeyPath { \Self.count }
     static var isEmptyKeyPath: AnyKeyPath { \Self.isEmpty }
     static var elementType: any Any.Type { Element.self }
@@ -245,6 +254,9 @@ extension Dictionary: DictionaryType {
     static var isEmptyKeyPath: AnyKeyPath { \Self.isEmpty }
     static var keysKeyPath: AnyKeyPath { \Self.keys }
     static var valuesKeyPath: AnyKeyPath { \Self.values }
+    static var elementKeyKeyPath: AnyKeyPath { \Self.Element.key }
+    static var elementValueKeyPath: AnyKeyPath { \Self.Element.value }
+    static var elementType: Any.Type { Element.self }
     static var keyType: Any.Type { Key.self }
     static var valueType: any Any.Type { Value.self }
     static func make(from pairs: Array<(Any, Any)>) -> Any? {

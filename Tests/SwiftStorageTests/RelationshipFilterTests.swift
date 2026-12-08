@@ -929,24 +929,16 @@ struct RelationshipFilterTests {
 
     @Test
     func collectionsMidPathThrow() throws {
-        let error = try compileError { $0.pets.first.name == "Rex" }
+        let error = try compileError { $0.pets.startIndex.bitWidth == 64 }
         guard case .unsupportedKeyPath(_, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(field == "pets")
     }
 
     @Test
     func otherCollectionPropertiesThrow() throws {
-        let error = try compileError { $0.tags.first == "swift" }
+        let error = try compileError { $0.tags.startIndex == 0 }
         guard case .unsupportedKeyPath(_, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(field == "tags")
-    }
-
-    @Test
-    func dictionariesCantBeSearched() throws {
-        let filter = SwiftStorage.Filter<RelPerson>(.quantified(.path([.property(\RelPerson.scores)]), .any, .constant(.integer(1))))
-        let error = try compileError { _ in filter }
-        guard case .unsupportedKeyPath(_, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
-        #expect(field == "scores")
     }
 
     @Test

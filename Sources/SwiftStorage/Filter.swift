@@ -140,10 +140,12 @@ internal enum ArithmeticOperator: Sendable, Equatable {
     case concatenate
 }
 
-/// One step of a path: a stored property, or the value for a dictionary key.
+/// One step of a path: a stored property, the value for a dictionary key, or one element of an array.
 internal enum PathComponent: Sendable {
     case property(AnyKeyPath)
     case key(FilterOperand)
+    case index(Int)
+    case last
 }
 
 /// The value a path starts from: the one being filtered, or an element of one of its collections.
@@ -191,7 +193,7 @@ internal struct FilterPath: Sendable, RandomAccessCollection, ExpressibleByArray
         FilterPath(root: root, Array(components.dropLast(count)))
     }
 
-    /// The properties followed, leaving out dictionary keys.
+    /// The properties followed, leaving out dictionary keys and array indexes.
     var keyPaths: Array<AnyKeyPath> {
         components.compactMap { if case .property(let keyPath) = $0 { return keyPath } else { return nil } }
     }

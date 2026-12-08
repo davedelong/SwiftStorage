@@ -67,7 +67,27 @@ public struct Matcher<T, V>: Sendable {
         appending(.key(FilterOperand(key)))
     }
 
+    /// The array's element at `index`. Where the array is too short it's nil, rather than trapping like Swift's subscript.
+    ///
+    /// ```swift
+    /// try await store.fetch(Post.self) { $0.tags[0] == "featured" }
+    /// try await store.fetch(Post.self) { $0.tags[3] == nil }
+    /// ```
+    // Not optional by default, or Swift would take the array's own subscript through dynamic member lookup instead
+    public subscript<E>(index: Int) -> Matcher<T, E> where V == Array<E> {
+        appending(.index(index))
+    }
+
+    @_disfavoredOverload
+    public subscript<E>(index: Int) -> Matcher<T, E?> where V == Array<E> {
+        appending(.index(index))
+    }
+
     private func appending<X>(_ keyPath: AnyKeyPath) -> Matcher<T, X> {
+        if let array = unwrap(V.self).0 as? any ArrayType.Type {
+            if keyPath == array.firstKeyPath { return appending(.index(0)) }
+            if keyPath == array.lastKeyPath { return appending(.last) }
+        }
         if let computed = FilterOperand.computed(keyPath, of: operand) { return Matcher<T, X>(operand: computed) }
         if case .path(let path) = operand {
             return Matcher<T, X>(operand: .path(path.appending(.property(keyPath))))

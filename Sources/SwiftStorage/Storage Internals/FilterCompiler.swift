@@ -74,8 +74,27 @@ internal struct FilterCompiler {
         var value: Expression? = nil
         /// Reached through an optional relationship, so its columns may all be `NULL`.
         var canBeNull = false
+        /// Set when this is a dictionary's key and value, which are the only properties it has.
+        var entry: Entry? = nil
 
         var id: Expression { .columnName(nil, alias, "id") }
+    }
+
+    /// One element of a dictionary: a row of its join table.
+    private struct Entry {
+        let owner: TypeDescriptor
+        let field: TypeDescriptor.Field
+        let key: TypeDescriptor
+        let value: TypeDescriptor
+        let row: Name<Table>
+    }
+
+    /// Which half of a dictionary's element `keyPath` is.
+    private func half(_ keyPath: AnyKeyPath, of entry: Entry) -> Name<Column>? {
+        guard let dictionary = entry.field.type.resolvedType as? any DictionaryType.Type else { return nil }
+        if keyPath == dictionary.elementKeyKeyPath { return "key" }
+        if keyPath == dictionary.elementValueKeyPath { return "value" }
+        return nil
     }
 
     /// The `FROM` of one query level, and the relationships already joined into it.
@@ -144,25 +163,49 @@ internal struct FilterCompiler {
         return alias
     }
 
-    /// Joins the row a dictionary has for `key`, once per query, and returns its alias.
-    private mutating func joinKeyed(_ field: TypeDescriptor.Field, of scope: Scope, key: FilterOperand) throws(StoreError) -> Name<Table> {
-        let value: SQLiteValue
-        switch key {
-            case .value(let v) where v != .null: value = v
-            case .unsupported(let type): throw .unsupportedValue(type.rawType)
-            default: throw .unsupportedKeyPath(scope.type.rawType, field: field.name, reason: "its keys can only be looked up by value")
+    /// Joins the row a dictionary has for a key, or an array has at an index, once per query, and returns its alias.
+    private mutating func joinElement(_ component: PathComponent, of field: TypeDescriptor.Field, in scope: Scope) throws(StoreError) -> Name<Table> {
+        let name: String
+        switch component {
+            case .key(.value(let value)) where value != .null: name = "\(value)"
+            case .key(.unsupported(let type)): throw .unsupportedValue(type.rawType)
+            case .index(let index): name = "\(index)"
+            case .last: name = "last"
+            case .key, .property: throw .unsupportedKeyPath(scope.type.rawType, field: field.name, reason: "its keys can only be looked up by value")
         }
-        let cacheKey = "\(scope.alias?.value ?? "").\(field.name)[\(value)]"
+        let cacheKey = "\(scope.alias?.value ?? "").\(field.name)[\(name)]"
         if let alias = queries[scope.level].joinRows[cacheKey] { return alias }
 
         let table = try joinTable(for: field, of: scope)
         let alias = nextAliases().row
-        let on = Expression.columnName(nil, alias, "owner") == scope.id && Expression.columnName(nil, alias, "key") == bind(value)
+        let owned = Expression.columnName(nil, alias, "owner") == scope.id
+        let on: Expression
+        switch component {
+            case .key(.value(let value)):
+                on = owned && Expression.columnName(nil, alias, "key") == bind(value)
+            case .index(let index):
+                on = owned && Expression.columnName(nil, alias, "order") == bind(.integer(Int64(index)))
+            default:
+                // its own alias, since the one for the target (t…) may be joined too
+                let others = Name<Table>("l" + alias.value.dropFirst())
+                var last = selectOne(from: .tables([aliased(table, as: others)]), where: .columnName(nil, others, "owner") == scope.id)
+                last.resultColumns = [.expression(expression: function("max", .columnName(nil, others, "order")))]
+                on = owned && Expression.columnName(nil, alias, "order") == .select(last)
+        }
         queries[scope.level].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
-                                                                  tableOrSubquery: aliased(table, as: alias),
-                                                                  joinConstraint: .on(on)))
+                                                            tableOrSubquery: aliased(table, as: alias),
+                                                            joinConstraint: .on(on)))
         queries[scope.level].joinRows[cacheKey] = alias
         return alias
+    }
+
+    /// The type of the elements `component` picks one of; nil if `field` isn't that kind of collection.
+    private func elementType(_ component: PathComponent, of field: TypeDescriptor.Field) -> TypeDescriptor? {
+        switch (component, field.type.kind) {
+            case (.key, .dictionary(_, let value)): return value
+            case (.index, .array(let element)), (.last, .array(let element)): return element
+            default: return nil
+        }
     }
 
     /// Joins the type a to-one relationship refers to, once per query, and returns its scope.
@@ -243,7 +286,7 @@ internal struct FilterCompiler {
     private enum Side {
         /// A to-one relationship of `owner`'s type.
         case related(owner: Scope, field: TypeDescriptor.Field)
-        /// The value for one key of `owner`'s dictionary `field`, whose row is `row`.
+        /// The value for one key of `owner`'s dictionary `field`, or one element of its array, whose row is `row`.
         case keyed(owner: Scope, field: TypeDescriptor.Field, row: Name<Table>)
         /// The collection element a filter starts from, when it's a stored type.
         case element(Scope)
@@ -288,7 +331,7 @@ internal struct FilterCompiler {
     private func storedType(of side: Side) -> TypeDescriptor {
         switch side {
             case .related(_, let field): return field.type.resolvedTypeDescriptor
-            case .keyed(_, let field, _): return dictionaryValue(of: field)
+            case .keyed(_, let field, _): return elementType(of: field)
             case .element(let scope): return scope.type
             case .record(let type, _): return type
         }
@@ -313,7 +356,7 @@ internal struct FilterCompiler {
                 let row = try joinRow(field, of: owner)
                 return (try hop(field, from: owner), .columnName(nil, row, "value"))
             case .keyed(let owner, let field, let row):
-                return (try joinTarget(of: row, in: owner.level, type: dictionaryValue(of: field), canBeNull: true), .columnName(nil, row, "value"))
+                return (try joinTarget(of: row, in: owner.level, type: elementType(of: field), canBeNull: true), .columnName(nil, row, "value"))
             case .element(let scope):
                 return (scope, nil)
             case .record(let type, _):
@@ -478,6 +521,8 @@ internal struct FilterCompiler {
         /// The type of the elements, which are in `column`.
         let type: TypeDescriptor
         let column: Name<Column>
+        /// The elements are a dictionary's keys and values together.
+        var areEntries = false
     }
 
     private mutating func elements(of collection: FilterOperand) throws(StoreError) -> Elements {
@@ -488,20 +533,22 @@ internal struct FilterCompiler {
         // `keys` and `values` are properties of the dictionary, searched through its join table's columns
         if path.count >= 2, case .property(let parent) = path[path.count - 2] {
             let owner = try follow(path.dropping(last: 2))
-            let field = try self.field(parent, in: owner)
-            if case .dictionary(let key, let value) = field.type.kind, let keyPaths = field.type.resolvedType as? any DictionaryType.Type {
+            let field = owner.entry == nil ? try self.field(parent, in: owner) : nil
+            if let field, case .dictionary(let key, let value) = field.type.kind, let keyPaths = field.type.resolvedType as? any DictionaryType.Type {
                 if last == keyPaths.keysKeyPath { return Elements(owner: owner, field: field, type: key, column: "key") }
                 if last == keyPaths.valuesKeyPath { return Elements(owner: owner, field: field, type: value, column: "value") }
             }
         }
 
         let owner = try follow(path.dropping(last: 1))
+        if let entry = owner.entry { throw .unsupportedKeyPath(entry.owner.rawType, field: entry.field.name, reason: "its elements aren't collections") }
         let field = try self.field(last, in: owner)
         switch field.type.kind {
             case .array(let element), .set(let element):
                 return Elements(owner: owner, field: field, type: element, column: "value")
             case .dictionary:
-                throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "a dictionary is searched through its keys or values")
+                guard let dictionary = field.type.resolvedType as? any DictionaryType.Type else { fallthrough }
+                return Elements(owner: owner, field: field, type: TypeDescriptor.for(dictionary.elementType), column: "value", areEntries: true)
             default:
                 throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "it isn't a collection")
         }
@@ -522,7 +569,10 @@ internal struct FilterCompiler {
         let table = try joinTable(for: elements.field, of: elements.owner)
         let aliases = nextAliases()
         var query: Query
-        if elements.type.isComposite {
+        if elements.areEntries, case .dictionary(let key, let value) = elements.field.type.kind {
+            let entry = Entry(owner: elements.owner.type, field: elements.field, key: key, value: value, row: aliases.row)
+            query = Query(root: Scope(type: elements.type, alias: nil, level: queries.count, entry: entry), name)
+        } else if elements.type.isComposite {
             let type = elements.type.resolvedTypeDescriptor
             guard let target = schema.directTable(for: type.id) else { throw .typeNotPartOfSchema(type.rawType) }
             query = Query(root: Scope(type: type, alias: aliases.target, level: queries.count), name)
@@ -588,7 +638,7 @@ internal struct FilterCompiler {
     private enum Related {
         /// A to-one relationship of `owner`'s type.
         case field(owner: Scope, field: TypeDescriptor.Field)
-        /// The value for one key of `owner`'s dictionary `field`, whose row is `row`.
+        /// The value for one key of `owner`'s dictionary `field`, or one element of its array, whose row is `row`.
         case keyed(owner: Scope, field: TypeDescriptor.Field, row: Name<Table>)
 
         var origin: (Scope, TypeDescriptor.Field) {
@@ -641,15 +691,23 @@ internal struct FilterCompiler {
         var index = components.startIndex
         while index < components.endIndex {
             guard case .property(let keyPath) = components[index] else {
-                throw .unsupportedKeyPath(scope.type.rawType, field: "[key]", reason: "only a stored dictionary can be looked up by key")
+                throw .unsupportedKeyPath(scope.type.rawType, field: "[key]", reason: "only a stored dictionary or array can be looked up by key or index")
+            }
+            let next = components.index(after: index)
+            if let entry = scope.entry {
+                guard half(keyPath, of: entry) == "value", entry.value.isComposite else {
+                    throw .unsupportedKeyPath(entry.owner.rawType, field: entry.field.name, reason: "only the properties of a stored type can be filtered on")
+                }
+                scope = try joinTarget(of: entry.row, in: scope.level, type: entry.value.resolvedTypeDescriptor, canBeNull: false)
+                index = next
+                continue
             }
             let field = try self.field(keyPath, in: scope)
-            let next = components.index(after: index)
-            if next < components.endIndex, case .key(let key) = components[next], case .dictionary(_, let value) = field.type.kind {
+            if next < components.endIndex, let value = elementType(components[next], of: field) {
                 guard value.isComposite else {
                     throw .unsupportedKeyPath(scope.type.rawType, field: field.name, reason: "\(value.name) is stored as a single value, so its properties can't be filtered on")
                 }
-                let row = try joinKeyed(field, of: scope, key: key)
+                let row = try joinElement(components[next], of: field, in: scope)
                 scope = try joinTarget(of: row, in: scope.level, type: value.resolvedTypeDescriptor, canBeNull: true)
                 index = components.index(after: next)
                 continue
@@ -674,16 +732,16 @@ internal struct FilterCompiler {
         }
 
         guard case .property(let lastKeyPath) = last else {
-            // a dictionary's value for a key; nil when there's no row for it
+            // a dictionary's value for a key, or an array's element; nil when there's no row for it
             guard path.count >= 2, case .property(let keyPath) = path[path.count - 2] else {
-                throw .unsupportedKeyPath(root.rawType, field: "[key]", reason: "only a stored dictionary can be looked up by key")
+                throw .unsupportedKeyPath(root.rawType, field: "[key]", reason: "only a stored dictionary or array can be looked up by key or index")
             }
             let owner = try follow(path.dropping(last: 2))
             let field = try self.field(keyPath, in: owner)
-            guard case .key(let key) = last, case .dictionary(_, let value) = field.type.kind else {
-                throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "only a stored dictionary can be looked up by key")
+            guard let value = elementType(last, of: field) else {
+                throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "only a stored dictionary or array can be looked up by key or index")
             }
-            let row = try joinKeyed(field, of: owner, key: key)
+            let row = try joinElement(last, of: field, in: owner)
             let expression = Expression.columnName(nil, row, "value")
             if value.isComposite {
                 return ResolvedOperand(expression: expression, canBeNull: true, related: .keyed(owner: owner, field: field, row: row))
@@ -694,11 +752,22 @@ internal struct FilterCompiler {
         // `count` and `isEmpty` are properties of the collection, not of a stored type
         if path.count >= 2, case .property(let parent) = path[path.count - 2] {
             let owner = try follow(path.dropping(last: 2))
-            let field = try self.field(parent, in: owner)
-            if field.type.isCollection { return try size(of: field, in: owner, keyPath: lastKeyPath) }
+            if owner.entry == nil {
+                let field = try self.field(parent, in: owner)
+                if field.type.isCollection { return try size(of: field, in: owner, keyPath: lastKeyPath) }
+            }
         }
 
         let scope = try follow(path.dropping(last: 1))
+        if let entry = scope.entry {
+            guard let column = half(lastKeyPath, of: entry) else { throw .unknownKeyPath(scope.type.rawType, lastKeyPath) }
+            var resolved = ResolvedOperand(expression: .columnName(nil, entry.row, column), canBeNull: false)
+            if column == "value", entry.value.isComposite {
+                // the value is in this query, even though the dictionary's owner may not be
+                resolved.related = .keyed(owner: Scope(type: entry.owner, alias: nil, level: scope.level), field: entry.field, row: entry.row)
+            }
+            return resolved
+        }
         let field = try self.field(lastKeyPath, in: scope)
         let type = field.type
         if type.isCollection {
@@ -752,9 +821,13 @@ internal struct FilterCompiler {
 
     // MARK: - Helpers
 
-    private func dictionaryValue(of field: TypeDescriptor.Field) -> TypeDescriptor {
-        if case .dictionary(_, let value) = field.type.kind { return value.resolvedTypeDescriptor }
-        return field.type
+    /// The type of a dictionary's values or an array's elements.
+    private func elementType(of field: TypeDescriptor.Field) -> TypeDescriptor {
+        switch field.type.kind {
+            case .dictionary(_, let value): return value.resolvedTypeDescriptor
+            case .array(let element): return element.resolvedTypeDescriptor
+            default: return field.type
+        }
     }
 
     /// The schema field `keyPath` refers to in `scope`'s type. Computed properties have none.
