@@ -5,7 +5,6 @@
 //  Created by Dave DeLong on 11/27/26.
 //
 
-import Darwin
 import Foundation
 
 enum ConstructionError: Error, CustomStringConvertible {
@@ -67,57 +66,4 @@ func construct(_ type: Any.Type, values: [String: Any]) throws -> Any {
 func _isStruct(_ t: Any.Type) -> Bool {
     // MetadataKind for struct is 0x200
     unsafeBitCast(t, to: UnsafePointer<Int>.self).pointee == 0x200
-}
-
-enum TypeConstruction {
-    
-    final class Tracker {
-        nonisolated(unsafe) static var live = 0
-        init() { Tracker.live += 1 }
-        deinit { Tracker.live -= 1 }
-    }
-    
-    static func run() async throws {
-        setvbuf(stdout, nil, _IONBF, 0)
-        // ---------- tests ----------
-        struct Address { var city: String; var zip: Int }
-        @propertyWrapper struct Clamped { var wrappedValue: Int }
-        struct User {
-            let id: Int64
-            var name: String = "anon"
-            var email: String?
-            var tags: [String]
-            var address: Address
-            private var secret: Double
-            var flag: Bool
-            var tracker: Tracker
-            @Clamped var score: Int
-            func reveal() -> Double { secret }
-        }
-        struct Box<T> { var a: UInt8; var value: T; var b: UInt8 }
-        
-        print("fields:", try storedFields(of: User.self).map { "\($0.name)@\($0.offset): \($0.type)" })
-        
-        let u = try construct(User.self, values: [
-            "id": Int64(7), "name": "Dave", "email": "d@example.com", "tags": ["a", "b"],
-            "address": Address(city: "SLC", zip: 84101), "secret": 3.14, "flag": true,
-            "tracker": Tracker(), "_score": Clamped(wrappedValue: 99),
-        ]) as! User
-        print(u.id, u.name, u.email as Any, u.tags, u.address, u.reveal(), u.flag, u.score, "live trackers:", Tracker.live)
-        
-        let b = try construct(Box<String>.self, values: ["a": UInt8(1), "value": "generic", "b": UInt8(2)]) as! Box<String>
-        print(b)
-        
-        for bad: [String: Any] in [["id": 1], ["id": "x"], ["bogus": 1]] {
-            do { _ = try construct(User.self, values: bad) } catch { print("error:", error) }
-        }
-        // partial-init cleanup: tracker written, then a later field missing
-        do {
-            var v: [String: Any] = ["id": Int64(1), "name": "n", "email": nil as String? as Any, "tags": [String](),
-                                    "address": Address(city: "", zip: 0), "secret": 0.0, "flag": false, "tracker": Tracker()]
-            _ = try construct(User.self, values: v); v = [:]
-        } catch { print("error:", error) }
-        print("live trackers after failed construct (expect 1 = u's):", Tracker.live)
-        do { _ = try construct(Int.self, values: [:]) } catch { print("error:", error) }
-    }
 }
