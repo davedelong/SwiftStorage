@@ -202,14 +202,22 @@ internal struct FilterCompiler {
         switch component {
             case .key(.value(let value)):
                 on = owned && Expression.columnName(nil, alias, "key") == bind(value)
-            case .index(let index):
-                on = owned && Expression.columnName(nil, alias, "order") == bind(.integer(Int64(index)))
+            case .index(let index) where index < 0:
+                on = .literalValue(.false)
             default:
                 // its own alias, since the one for the target (t…) may be joined too
                 let others = Name<Table>("l" + alias.value.dropFirst())
-                var last = selectOne(from: .tables([aliased(table, as: others)]), where: .columnName(nil, others, "owner") == scope.id)
-                last.resultColumns = [.expression(expression: function("max", .columnName(nil, others, "order")))]
-                on = owned && Expression.columnName(nil, alias, "order") == .select(last)
+                let order = Expression.columnName(nil, others, "order")
+                var position = selectOne(from: .tables([aliased(table, as: others)]), where: .columnName(nil, others, "owner") == scope.id)
+                if case .index(let index) = component {
+                    // counted, since deleting an element leaves a gap in the order
+                    position.resultColumns = [.expression(expression: order)]
+                    position.orderBy = OrderBy(terms: [OrderingTerm(expression: order)])
+                    position.limit = Limit(limit: .literalValue(.integer(1)), offset: .offset(bind(.integer(Int64(index)))))
+                } else {
+                    position.resultColumns = [.expression(expression: function("max", order))]
+                }
+                on = owned && Expression.columnName(nil, alias, "order") == .select(position)
         }
         queries[scope.level].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
                                                             tableOrSubquery: aliased(table, as: alias),

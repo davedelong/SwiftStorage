@@ -32,7 +32,7 @@ struct CollectionFilterTests {
     @Test
     func anElementIsJoinedOnce() throws {
         let sql = try Fix.sql { $0.pets[0].name == "Rex" && $0.pets.first.age == 5 && $0.pets[0] != nil }
-        #expect(sql.from.components(separatedBy: "Q_FixPerson_pets").count == 2)
+        #expect(sql.from.components(separatedBy: "JOIN Q_FixPerson_pets").count == 2)
         #expect(sql.from.components(separatedBy: "Q_FixPet").count == 2)
     }
 
@@ -182,6 +182,15 @@ struct CollectionFilterTests {
         #expect(try await Fix.check({ $0.codes[2] != "ccc" }, swift: { at($0.codes, 2) != "ccc" }) == ["ben", "José", "👨‍👩‍👧"])
         #expect(try await Fix.check({ $0.codes[-1] == nil }, swift: { _ in true }).count == 4)
         #expect(try await Fix.check({ ($0.codes[2] ?? "none") == "none" }, swift: { (at($0.codes, 2) ?? "none") == "none" }) == ["ben", "José", "👨‍👩‍👧"])
+    }
+
+    @Test
+    func indexesCloseUpAfterADelete() async throws {
+        let store = try await Fix.store()
+        try await store.delete(Fix.rex)
+        #expect(try await store.fetch(FixPerson.self) { $0.pets.first.name == "Tom" }.map(\.name) == ["Ann"])
+        #expect(try await store.fetch(FixPerson.self) { $0.pets[0].name == "Tom" }.map(\.name) == ["Ann"])
+        #expect(try await store.fetch(FixPerson.self) { $0.pets[1] != nil }.isEmpty)
     }
 
     @Test
