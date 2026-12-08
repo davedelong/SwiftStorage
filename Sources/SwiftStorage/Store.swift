@@ -116,19 +116,41 @@ public actor Store {
         }
     }
     
-    /// The stored values of `type` that `filter` matches, in the same order as `fetchAll`.
+    /// The stored values of `type`, sorted, and as many of them as asked for.
+    ///
+    /// ```swift
+    /// try await store.fetchAll(Person.self, sort: { $0.lastName.ascending(); $0.age.descending() }, limit: 20, offset: 40)
+    /// ```
+    ///
+    /// Ties are in the same order as `fetchAll(_:)`.
+    nonisolated(nonsending) public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+                                                    limit: Int? = nil, offset: Int = 0) async throws(StoreError) -> sending Array<T> {
+        let sorts = Sort.sorts(sort)
+        return try await fetch(type, matching: Filter(and: []), sort: sorts, limit: limit, offset: offset)
+    }
+
+    /// The stored values of `type` that `filter` matches, in the same order as `fetchAll(_:)` unless they're sorted.
     ///
     /// ```swift
     /// try await store.fetch(Person.self) { $0.age >= 18 && $0.nickname == nil }
+    /// try await store.fetch(Person.self, sort: { $0.age.descending() }, limit: 10) { $0.isActive }
     /// ```
     ///
     /// The filter may name stored primitive properties of `type`, follow its relationships to theirs, and search its
     /// collections with `contains`, `allSatisfy`, `count` and `isEmpty`; anything else throws.
     /// Comparisons follow Swift: `nil == nil` matches, `nil != 5` matches, a nil relationship's properties are nil,
     /// and string matching is case-sensitive.
-    nonisolated public func fetch<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
+    ///
+    /// - Parameters:
+    ///   - sort: What to sort by. Ties are in the same order as `fetchAll(_:)`.
+    ///   - limit: The most values to fetch.
+    ///   - offset: How many values to skip first.
+    nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+                                                 limit: Int? = nil, offset: Int = 0,
+                                                 where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
         let built = Filter(filter)
-        return try await fetch(type, matching: built)
+        let sorts = Sort.sorts(sort)
+        return try await fetch(type, matching: built, sort: sorts, limit: limit, offset: offset)
     }
 
     /// The stored values of `type` whose Bool property is true.
@@ -136,31 +158,56 @@ public actor Store {
     /// ```swift
     /// try await store.fetch(Person.self) { $0.isActive }
     /// ```
-    nonisolated public func fetch<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> sending Array<T> {
+    nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+                                                 limit: Int? = nil, offset: Int = 0,
+                                                 where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> sending Array<T> {
         let built = Filter<T> { Filter(filter($0)) }
-        return try await fetch(type, matching: built)
+        let sorts = Sort.sorts(sort)
+        return try await fetch(type, matching: built, sort: sorts, limit: limit, offset: offset)
     }
 
     /// The stored values of `type` that `filter` matches.
-    public func fetch<T>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> sending Array<T> {
+    public func fetch<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = [],
+                         limit: Int? = nil, offset: Int = 0) throws(StoreError) -> sending Array<T> {
         let descriptor = TypeDescriptor.for(type)
-        guard let table = schema.directTable(for: descriptor.id) else { throw .typeNotPartOfSchema(type) }
-        let compiled = try FilterCompiler.compile(filter, schema: schema)
+        let select = try idSelect(filter, sort: sort, limit: limit, offset: offset)
 
         do {
-            var select = Select(selectCore: .select(resultColumns: [.expression(expression: .columnName(nil, table.tableName, "id"))],
-                                                    source: .from(from: compiled.from, where: compiled.condition)))
-            select.orderBy = OrderBy(terms: [OrderingTerm(expression: .columnName(nil, table.tableName, "rowid"))])
-            let sql = try select.sql()
-
             let values = try connection.transaction(deferred: true) { executor in
-                let ids = try executor.query(sql, compiled.bindings).compactMap(\.first)
+                let ids = try executor.query(select.sql, select.bindings).compactMap(\.first)
                 var fetcher = ValueFetcher(schema: schema, executor: executor)
                 return try fetcher.fetch(descriptor, ids: ids)
             }
             // see fetchAll: freshly built values share nothing with the store
             nonisolated(unsafe) let fetched = values.map { $0 as! T }
             return fetched
+        } catch {
+            throw .init(error)
+        }
+    }
+
+    /// Selects the ids of the values `filter` matches.
+    private func idSelect<T>(_ filter: Filter<T>, sort: Array<Sort<T>> = [], limit: Int? = nil, offset: Int = 0) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
+        precondition(limit ?? 0 >= 0, "A limit can't be negative")
+        precondition(offset >= 0, "An offset can't be negative")
+
+        guard let table = schema.directTable(for: TypeDescriptor.for(T.self).id) else { throw .typeNotPartOfSchema(T.self) }
+        let compiled = try FilterCompiler.compile(filter, sort: sort, schema: schema)
+        var bindings = compiled.bindings
+        func bind(_ value: Int) -> SQLiteSyntax.Expression {
+            bindings.append(.integer(Int64(value)))
+            return .bindParameter(.nth(bindings.count))
+        }
+
+        var select = Select(selectCore: .select(resultColumns: [.expression(expression: .columnName(nil, table.tableName, "id"))],
+                                                source: .from(from: compiled.from, where: compiled.condition)))
+        select.orderBy = OrderBy(terms: List(compiled.orderBy + [OrderingTerm(expression: .columnName(nil, table.tableName, "rowid"))]))
+        if limit != nil || offset > 0 {
+            // there's no OFFSET without a LIMIT; a negative one is no limit
+            select.limit = Limit(limit: bind(limit ?? -1), offset: offset > 0 ? .offset(bind(offset)) : nil)
+        }
+        do {
+            return (try select.sql(), bindings)
         } catch {
             throw .init(error)
         }

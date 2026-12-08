@@ -22,6 +22,7 @@ internal struct FilterCompiler {
         let condition: Expression
         /// The root table, plus the joins the condition's relationships need.
         let from: SelectCore.Source.From
+        let orderBy: Array<OrderingTerm>
         /// In parameter order; the condition refers to them as `?1`, `?2`, ….
         let bindings: Array<SQLiteValue>
     }
@@ -43,24 +44,41 @@ internal struct FilterCompiler {
         self.table = table
     }
 
-    static func compile<T>(_ filter: Filter<T>, schema: Schema) throws(StoreError) -> Compiled {
+    static func compile<T>(_ filter: Filter<T>, sort: Array<Sort<T>> = [], schema: Schema) throws(StoreError) -> Compiled {
         var compiler = try FilterCompiler(schema: schema, root: TypeDescriptor.for(T.self))
-        return try compiler.compile(filter.node, root: filter.root)
+        return try compiler.compile(filter.node, root: filter.root, sort: sort)
     }
 
-    mutating func compile(_ node: FilterNode, root filterRoot: FilterRoot? = nil) throws(StoreError) -> Compiled {
+    mutating func compile(_ node: FilterNode, root filterRoot: FilterRoot? = nil, sort: Array<Sort<some Any>> = Array<Sort<Any>>()) throws(StoreError) -> Compiled {
         bindings = []
         aliasCount = 0
         queries = [Query(root: Scope(type: root, alias: table.tableName, level: 0), filterRoot)]
         if filterRoot == nil { queries[0].names = node.outermostRoots.filter { $0.type == root } }
+        for sort in sort {
+            queries[0].names.formUnion(sort.root.map { [$0] } ?? sort.operand.outermostRoots.filter { $0.type == root })
+        }
         let condition = try expression(for: node)
+        let orderBy = try sort.map { sort throws(StoreError) in try term(for: sort) }
         let query = queries.removeLast()
 
         let rootTable = TableOrSubquery.tableName(tableName: table.tableName)
         let from: SelectCore.Source.From = query.joins.isEmpty
             ? .tables([rootTable])
             : .join(Join(tableOrSubquery: rootTable, joins: List(query.joins)))
-        return Compiled(condition: condition, from: from, bindings: bindings)
+        return Compiled(condition: condition, from: from, orderBy: orderBy, bindings: bindings)
+    }
+
+    private mutating func term(for sort: Sort<some Any>) throws(StoreError) -> OrderingTerm {
+        let resolved = try operand(sort.operand)
+        if let (owner, field) = resolved.related?.origin {
+            throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "a relationship can only be sorted by one of its properties")
+        }
+        let nulls: OrderingTerm.Nulls? = switch sort.nils {
+            case .first: .first
+            case .last: .last
+            case nil: nil
+        }
+        return OrderingTerm(expression: resolved.expression, sortDirection: sort.isAscending ? .ascending : .descending, nulls: nulls)
     }
 
     // MARK: - Scopes
