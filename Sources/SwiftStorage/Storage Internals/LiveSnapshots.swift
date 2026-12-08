@@ -11,7 +11,7 @@ import SQLiteSyntax
 internal final class LiveSnapshots {
 
     private struct Tracked {
-        weak let rows: LiveRows?
+        weak let source: LiveSource?
         let tables: Set<Name<Table>>
         let dataVersion: SQLiteValue?
     }
@@ -52,22 +52,22 @@ internal final class LiveSnapshots {
         try connection.execute("PRAGMA user_version = \(version)")
     }
 
-    /// Moves `rows` to a newer snapshot after each commit, for as long as none changes any of `tables`.
+    /// Moves `source` to a newer snapshot after each commit, for as long as none changes any of `tables`.
     /// Otherwise the write-ahead log would keep growing.
-    func track(_ rows: LiveRows, tables: Set<Name<Table>>, from snapshot: LiveSnapshot) {
-        tracked.append(Tracked(rows: rows, tables: tables, dataVersion: snapshot.dataVersion))
+    func track(_ source: LiveSource, tables: Set<Name<Table>>, from snapshot: LiveSnapshot) {
+        tracked.append(Tracked(source: source, tables: tables, dataVersion: snapshot.dataVersion))
     }
 
     /// Called after each commit.
     func tablesChanged(_ tables: Set<Name<Table>>) {
-        tracked.removeAll { $0.rows?.isPinned != true || $0.tables.isDisjoint(with: tables) == false }
+        tracked.removeAll { $0.source == nil || $0.tables.isDisjoint(with: tables) == false }
         // failing is fine: they're all still at a version they can be loaded from
         guard tracked.isEmpty == false,
               let snapshot = try? connection.transaction(deferred: true, { try pin($0) }) else { return }
 
         // there's no telling what another process changed
         tracked.removeAll { $0.dataVersion != snapshot.dataVersion }
-        for tracked in tracked { tracked.rows?.move(to: snapshot.pin) }
+        for tracked in tracked { tracked.source?.move(to: snapshot.pin) }
     }
 }
 

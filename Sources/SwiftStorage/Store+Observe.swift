@@ -123,9 +123,9 @@ extension Store {
             }
 
             guard let snapshot = try? snapshots.pin(executor) else { return nil }
-            let rows = LiveRows(query.type, schema: schema, ids: ids, batchSize: liveBatchSize, source: snapshot.pin, delay: oldResultsDelay)
-            snapshots.track(rows, tables: query.tables, from: snapshot)
-            return rows
+            let source = LiveSource(snapshot.pin)
+            snapshots.track(source, tables: query.tables, from: snapshot)
+            return LiveRows(query.type, schema: schema, ids: ids, batchSize: liveBatchSize, source: source, delay: oldResultsDelay)
         }
     }
 

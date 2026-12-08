@@ -13,7 +13,7 @@ internal final class LiveRows: Sendable {
     private struct State {
         var batches: Dictionary<Int, StoredRows>
         /// Where the rest of the batches come from; nil once they're all loaded.
-        var source: PinnedSnapshot?
+        var source: LiveSource?
     }
 
     let type: TypeDescriptor
@@ -37,7 +37,7 @@ internal final class LiveRows: Sendable {
     /// Rows that are loaded as they're needed.
     ///
     /// - Parameter delay: How long to wait before loading all of them, once they're old.
-    init(_ type: TypeDescriptor, schema: Schema, ids: Array<SQLiteValue>, batchSize: Int, source: PinnedSnapshot, delay: Duration) {
+    init(_ type: TypeDescriptor, schema: Schema, ids: Array<SQLiteValue>, batchSize: Int, source: LiveSource, delay: Duration) {
         self.type = type
         self.schema = schema
         self.ids = ids
@@ -70,10 +70,30 @@ internal final class LiveRows: Sendable {
         return rows
     }
 
-    /// Loads the rest from `source` instead, which must have the same rows.
-    func move(to source: PinnedSnapshot) {
-        state.withLock { state in
-            if state.source != nil { state.source = source }
+    /// If newer rows would make the same values, as far as anyone can tell, makes these as good as new.
+    ///
+    /// Only what's been loaded is compared. The rest will be loaded from wherever `new` loads it.
+    /// Returns whether they were the same.
+    func update(to new: LiveRows) -> Bool {
+        guard type == new.type, batchSize == new.batchSize, ids == new.ids else { return false }
+        var compared = Set<Int>()
+
+        // more can be loaded in the meantime
+        while true {
+            for (index, old) in state.withLock({ $0.batches }) where compared.insert(index).inserted {
+                guard let new = try? new.batch(index),
+                      ComparableRows(old, of: type, schema: schema) == ComparableRows(new, of: type, schema: schema) else { return false }
+            }
+
+            let source = new.state.withLock { $0.source }
+            let isUpdated = state.withLock { state in
+                // if it's cancelled, something else might have already updated these to something even newer
+                guard Task.isCancelled == false, compared.isSuperset(of: state.batches.keys) else { return false }
+                if state.source != nil { state.source = source }
+                return true
+            }
+            if isUpdated { return true }
+            if Task.isCancelled { return false }
         }
     }
 
@@ -94,5 +114,24 @@ internal final class LiveRows: Sendable {
             guard (try? batch(next, &state)) != nil else { return false }
             return state.source != nil
         }
+    }
+}
+
+/// Where live rows are loaded from.
+internal final class LiveSource: Sendable {
+
+    private let pin: Mutex<PinnedSnapshot>
+
+    init(_ pin: PinnedSnapshot) {
+        self.pin = Mutex(pin)
+    }
+
+    /// Loads from a different snapshot, which must have the same rows.
+    func move(to pin: PinnedSnapshot) {
+        self.pin.withLock { $0 = pin }
+    }
+
+    func load(_ type: TypeDescriptor, ids: Array<SQLiteValue>, schema: Schema) throws -> StoredRows {
+        try pin.withLock { $0 }.load(type, ids: ids, schema: schema)
     }
 }

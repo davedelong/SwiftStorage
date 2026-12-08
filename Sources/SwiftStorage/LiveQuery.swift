@@ -98,18 +98,21 @@ public final class LiveQuery<T> {
 
         task?.cancel()
         let request = LiveRequest(filter: filter, sort: sort, limit: limit, offset: offset)
-        let subscriber = LiveSubscriber(owner: owner, query: self)
+        let subscriber = LiveSubscriber(owner: owner, query: self, latest: isLoaded ? values.results.rows : nil)
         task = Task { [store] in
             await store.run(request, for: subscriber)
         }
     }
 
-    fileprivate func receive(_ result: Result<LiveRows, StoreError>) {
+    /// Receives new results, or nil if they're the same as the ones it has.
+    fileprivate func receive(_ result: Result<LiveRows?, StoreError>) {
         switch result {
             case .success(let rows):
-                let old = values
-                values = LiveValues(results: LiveResults(rows))
-                old.results.retire()
+                if let rows {
+                    let old = values
+                    values = LiveValues(results: LiveResults(rows))
+                    old.results.retire()
+                }
                 if isLoaded == false { isLoaded = true }
                 if error != nil { error = nil }
             case .failure(let error):
@@ -127,24 +130,36 @@ internal struct LiveRequest<T>: Sendable {
 }
 
 /// Gives a query its results, without keeping the query or its actor alive.
-// Unchecked because the query isn't Sendable, but it's only used by the actor it belongs to.
+// Unchecked because the query isn't Sendable, but it's only used by the actor it belongs to,
+// and `latest` is only used by the task that delivers results.
 internal final class LiveSubscriber<T>: @unchecked Sendable {
 
     private weak let owner: (any Actor)?
     private weak let query: LiveQuery<T>?
+    /// The query's results.
+    private weak var latest: LiveRows?
 
-    fileprivate init(owner: (any Actor)?, query: LiveQuery<T>) {
+    fileprivate init(owner: (any Actor)?, query: LiveQuery<T>, latest: LiveRows?) {
+        self.latest = latest
         self.owner = owner
         self.query = query
     }
 
     /// Returns whether the query wants more.
     func deliver(_ result: Result<LiveRows, StoreError>) async -> Bool {
+        var new = result.map { Optional($0) }
+        if case .success(let rows) = result {
+            if latest?.update(to: rows) == true {
+                new = .success(nil)
+            } else {
+                latest = rows
+            }
+        }
         guard let owner else { return false }
-        return await deliver(result, on: owner)
+        return await deliver(new, on: owner)
     }
 
-    private func deliver(_ result: Result<LiveRows, StoreError>, on owner: isolated any Actor) -> Bool {
+    private func deliver(_ result: Result<LiveRows?, StoreError>, on owner: isolated any Actor) -> Bool {
         // the query cancels the task on this actor, so one that isn't cancelled by now is still wanted
         guard Task.isCancelled == false, let query else { return false }
         query.receive(result)

@@ -352,6 +352,139 @@ struct LiveQueryTests {
         #expect(Array(values) == [ann, bob, cat])
     }
 
+    // MARK: - Identical results
+
+    /// Whether `people` gets new values after `change`.
+    private func isReplaced<T>(_ query: LiveQuery<T>, in store: Store, by change: () async throws -> Void) async throws -> Bool {
+        let values = query.values, changes = ChangeCounter()
+        changes.track {
+            _ = query.values
+            _ = query.error
+            _ = query.isLoaded
+            _ = values.isCurrent
+        }
+        try await change()
+        try await store.settle()
+        #expect((changes.count > 0) == (values.isCurrent == false))
+        return changes.count > 0
+    }
+
+    @Test
+    func savingTheSameValues() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        try await store.settle()
+        #expect(try await isReplaced(people, in: store) { try await store.save(ann) } == false)
+        #expect(try await isReplaced(people, in: store) { try await store.save(LiveBook(id: 1, author: bob)) } == false)
+        #expect(try await isReplaced(people, in: store) { try await store.save(LivePerson(id: 1, name: "Anne")) })
+        #expect(try await isReplaced(people, in: store) { try await store.save(LivePerson(id: 1, name: "Anne")) } == false)
+        #expect(try await isReplaced(people, in: store) { try await store.save(LivePerson(id: 4, name: "Dee")) })
+        #expect(try await isReplaced(people, in: store) { try await store.delete(LivePerson(id: 4, name: "Dee")) })
+    }
+
+    @Test
+    func changesOutsideTheLimit() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self, limit: 2)
+        try await store.settle()
+        #expect(try await isReplaced(people, in: store) { try await store.delete(cat) } == false)
+        #expect(try await isReplaced(people, in: store) { try await store.save(LivePerson(id: 9, name: "Zed")) } == false)
+        #expect(try await isReplaced(people, in: store) { try await store.delete(ann) })
+    }
+
+    @Test
+    func savingTheSameComplicatedValues() async throws {
+        struct Note { var text: String; var tags: Set<String> = [] }
+        struct Page: Identifiable {
+            var id: Int
+            var cover: Note? = Note(text: "cover", tags: ["x", "y"])
+            var notes = [Note(text: "a", tags: ["1", "2", "3"]), Note(text: "b"), Note(text: "a", tags: ["1", "2", "3"])]
+            var named = ["one": Note(text: "1"), "two": Note(text: "2"), "three": Note(text: "3")]
+            var tags: Set = ["a", "b", "c", "d", "e"]
+            var ratings = ["x": 1, "y": 2, "z": 3]
+            var order = [3, 1, 2, 1]
+            var author = LivePerson(id: 1, name: "Ann")
+            var sequels = Array<Page>()
+        }
+        let store = try Store(storing: Page.self)
+        let page = Page(id: 1, sequels: [Page(id: 2)])
+        try await store.save(page)
+        let pages = store.observeAll(Page.self)
+        try await store.settle()
+        #expect(pages.values[0].notes[2].tags == ["1", "2", "3"])
+
+        for _ in 0 ..< 5 {
+            #expect(try await isReplaced(pages, in: store) { try await store.save(page) } == false)
+        }
+
+        let edits: Array<(inout Page) -> Void> = [
+            { $0.cover?.text = "back" },
+            { $0.cover?.tags = ["x"] },
+            { $0.cover = nil },
+            { $0.notes[1].text = "c" },
+            { $0.notes.swapAt(0, 1) },
+            { $0.notes[0].tags.insert("4") },
+            { $0.notes.removeLast() },
+            { $0.named["one"]?.text = "uno" },
+            { $0.named["four"] = $0.named.removeValue(forKey: "two") },
+            { $0.tags.remove("a") },
+            { $0.ratings["x"] = 5 },
+            { $0.ratings["w"] = 5 },
+            { $0.order.swapAt(0, 1) },
+            { $0.author.name = "Anne" },
+            { $0.sequels[0].notes[0].text = "z" },
+            { $0.sequels = [] },
+        ]
+        for (index, edit) in edits.enumerated() {
+            var edited = page
+            edit(&edited)
+            let saved = edited
+            #expect(try await isReplaced(pages, in: store) { try await store.save(saved) }, "Edit \(index)")
+            #expect(try await isReplaced(pages, in: store) { try await store.save(saved) } == false, "Edit \(index)")
+            #expect(try await isReplaced(pages, in: store) { try await store.save(page) }, "Edit \(index)")
+        }
+    }
+
+    @Test
+    func identicalResultsClearAnError() async throws {
+        let store = try await store()
+        let people = store.observe(LivePerson.self) { _ in .sql("abs(number) >= 0") }
+        try await store.settle()
+        let values = people.values
+        try await store.save(LivePerson(id: 4, name: "Dee", number: .min))
+        try await store.settle()
+        #expect(people.error != nil)
+        try await store.delete(LivePerson(id: 4, name: "Dee"))
+        try await store.settle()
+        #expect(people.error == nil)
+        #expect(values.isCurrent)
+    }
+
+    @Test
+    func changingToAFilterWithTheSameResults() async throws {
+        let store = try await store()
+        let people = store.observe(LivePerson.self) { $0.id == 1 }
+        try await store.settle()
+        let values = people.values
+        people.setFilter { $0.name == "Ann" }
+        try await Task.sleep(for: .milliseconds(20))
+        try await store.settle()
+        #expect(values.isCurrent)
+        try await store.save(LivePerson(id: 5, name: "Ann"))
+        try await store.settle()
+        #expect(people.values.count == 2)
+    }
+
+    @Test
+    func valuesThatAreNotIdentifiable() async throws {
+        let store = try Store(storing: ChangeNote.self)
+        try await store.save(ChangeNote(text: "a"))
+        let notes = store.observeAll(ChangeNote.self)
+        try await store.settle()
+        #expect(try await isReplaced(notes, in: store) { try await store.save(ChangeNote(text: "a")) })
+        #expect(notes.values.count == 2)
+    }
+
     // MARK: - Changing the query
 
     @Test

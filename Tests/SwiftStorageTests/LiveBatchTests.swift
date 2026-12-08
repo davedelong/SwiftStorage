@@ -160,12 +160,14 @@ final class LiveBatchTests {
         let query = store.observeAll(LivePerson.self)
         try await store.settle()
         let old = query.values
+        // what nobody's seen doesn't count as a difference
+        #expect(old[0].name == "old 0")
 
         try await save(people(6, name: "new"), in: store)
         try await store.deleteAll(LivePerson.self) { $0.id >= 6 }
         try await store.settle()
         #expect(query.values.map(\.name) == (0 ..< 6).map { "new \($0)" })
-        #expect(old.loadedBatches == [])
+        #expect(old.loadedBatches == [0])
         #expect(old.map(\.name) == (0 ..< 12).map { "old \($0)" })
     }
 
@@ -177,11 +179,13 @@ final class LiveBatchTests {
         // whatever's in the log so far can be checkpointed
         _ = try? await store.checkpoint(mode)
         let old = query.values
+        #expect(old[0].name == "old 0")
 
         for number in 1 ... 3 {
             try await save(people(12, name: "new \(number)"), in: store)
             _ = try? await store.checkpoint(mode)
             try await store.settle()
+            _ = query.values[0]
         }
         #expect(query.values[6].name == "new 3 6")
         #expect(old.map(\.name) == (0 ..< 12).map { "old \($0)" })
@@ -192,10 +196,12 @@ final class LiveBatchTests {
         let store = try await store()
         let query = store.observeAll(LivePerson.self)
         try await store.settle()
+        _ = query.values[0]
         var old = [query.values]
         for number in 1 ... 4 {
             try await save(people(12, name: "\(number)"), in: store)
             try await store.settle()
+            _ = query.values[0]
             old.append(query.values)
             _ = try await store.checkpoint()
         }
@@ -303,9 +309,9 @@ final class LiveBatchTests {
 
         try await until { old.isPinned == false }
         #expect(old.loadedBatches == [0, 1, 2])
-        // the new results aren't
+        // the new results aren't, except to compare them
         #expect(await store.pinCount == 1)
-        #expect(people.values.loadedBatches == [])
+        #expect(people.values.loadedBatches == [1])
         _ = try await store.checkpoint("TRUNCATE")
         #expect(old.map(\.name) == (0 ..< 12).map { "old \($0)" })
     }
@@ -338,6 +344,72 @@ final class LiveBatchTests {
         #expect(old.isCurrent == false)
         #expect(old.loadedBatches == [])
         #expect(old.map(\.name) == (0 ..< 12).map { "old \($0)" })
+    }
+
+    // MARK: - Identical results
+
+    @Test
+    func onlyLoadedBatchesAreCompared() async throws {
+        let store = try await store()
+        let query = store.observeAll(LivePerson.self)
+        try await store.settle()
+        let values = query.values
+        #expect(values[0].name == "old 0")
+
+        // in a batch that isn't loaded
+        try await store.save(LivePerson(id: 7, name: "new 7"))
+        try await store.settle()
+        #expect(values.isCurrent)
+        #expect(values.loadedBatches == [0])
+        #expect(values[7].name == "new 7")
+
+        try await store.save(LivePerson(id: 11, name: "new 11"))
+        try await store.settle()
+        #expect(values.isCurrent)
+        try await store.save(LivePerson(id: 8, name: "new 8"))
+        try await store.settle()
+        #expect(values.isCurrent == false)
+        #expect(query.values[8].name == "new 8")
+    }
+
+    @Test
+    func identicalResultsMoveToTheLatestSnapshot() async throws {
+        let store = try await store()
+        let query = store.observeAll(LivePerson.self)
+        try await store.settle()
+        let values = query.values
+        _ = values[0]
+
+        for id in 0 ..< 10 {
+            try await store.save(LivePerson(id: 11, name: "new \(id)"))
+            try await store.settle()
+            // which the snapshot should keep up with too
+            try await store.save(LiveOther(id: id))
+        }
+        #expect(values.isCurrent)
+        #expect(await store.pinCount == 1)
+        #expect(try await store.checkpoint() == 0)
+        #expect(values[11].name == "new 9")
+    }
+
+    @Test
+    func identicalResultsThatAreAllLoaded() async throws {
+        let store = try await store()
+        let query = store.observeAll(LivePerson.self)
+        try await store.settle()
+        let values = query.values
+        #expect(values.map(\.name) == (0 ..< 12).map { "old \($0)" })
+        #expect(values.isPinned == false)
+
+        try await save(people(12), in: store)
+        try await store.settle()
+        #expect(values.isCurrent)
+        #expect(await store.pinCount == 0)
+
+        try await store.delete(LivePerson.self) { $0.id == 11 }
+        try await store.settle()
+        #expect(values.isCurrent == false)
+        #expect(query.values.count == 11)
     }
 
     // MARK: - All at once
