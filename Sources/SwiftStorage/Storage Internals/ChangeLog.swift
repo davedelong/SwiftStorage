@@ -74,7 +74,8 @@ extension SQLExecutor {
             defer { sqlite3_set_authorizer(handle, nil, nil) }
 
             var statement: OpaquePointer?
-            let rc = sqlite3_prepare_v2(handle, sql, -1, &statement, nil)
+            // the error is thrown, so SQLite does not need to log it too
+            let rc = sqlite3_prepare_v3(handle, sql, -1, UInt32(SQLITE_PREPARE_DONT_LOG), &statement, nil)
             sqlite3_finalize(statement)
             guard rc == SQLITE_OK else { throw SQLiteError(code: rc, message: nil, handle: handle) }
         }

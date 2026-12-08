@@ -160,7 +160,8 @@ extension SQLExecutor {
     func withStatement<T>(_ sql: String, perform: (OpaquePointer, OpaquePointer) throws -> T) throws(SQLiteError) -> T {
         return try withHandle { handle in
             var prepared: OpaquePointer?
-            let rc = sqlite3_prepare_v2(handle, sql, -1, &prepared, nil)
+            // the error is thrown, so SQLite doesn't need to log it too (versions that don't know the flag ignore it)
+            let rc = sqlite3_prepare_v3(handle, sql, -1, UInt32(SQLITE_PREPARE_DONT_LOG), &prepared, nil)
             guard rc == SQLITE_OK, let statement = prepared else {
                 throw SQLiteError(code: rc, message: nil, handle: handle)
             }
