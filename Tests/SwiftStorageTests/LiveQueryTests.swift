@@ -305,7 +305,7 @@ struct LiveQueryTests {
     func unreadableValuesThrowInternally() async throws {
         let store = try await store()
         try await store.save(LiveBook(id: 1, author: ann))
-        try await store.rows("DELETE FROM Q_LiveBook_author")
+        try await store.execute("DELETE FROM Q_LiveBook_author")
         let books = store.observeAll(LiveBook.self)
         try await store.settle()
         #expect(books.values.count == 1)

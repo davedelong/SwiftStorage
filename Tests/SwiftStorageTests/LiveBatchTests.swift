@@ -135,7 +135,7 @@ final class LiveBatchTests {
     func storesThatHaveNotWrittenAnything() async throws {
         do {
             let store = try await store()
-            try await store.rows("PRAGMA user_version = 42")
+            try await store.execute("PRAGMA user_version = 42")
         }
         var reopened: Store?
         try await until {

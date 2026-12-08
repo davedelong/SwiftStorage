@@ -123,7 +123,7 @@ struct StoreFetchTests {
     @Test
     func fetchesRowsWrittenOutsideTheStore() async throws {
         let store = try Store(schema: try Schema(SaveNote.self))
-        try await store.rows("INSERT INTO Q_SaveNote (id, text, pinned, rating) VALUES (7, 'by hand', 1, 2.5)")
+        try await store.execute("INSERT INTO Q_SaveNote (id, text, pinned, rating) VALUES (7, 'by hand', 1, 2.5)")
 
         #expect(try await store.fetchAll(SaveNote.self) == [SaveNote(text: "by hand", pinned: true, rating: 2.5)])
     }
@@ -232,7 +232,7 @@ struct StoreFetchTests {
     @Test
     func outOfRangeIntegerIsUnreadable() async throws {
         let store = try Store(schema: try Schema(FetchIntegers.self))
-        try await store.rows("""
+        try await store.execute("""
             INSERT INTO Q_FetchIntegers (id, int8, int16, int32, int64, "int", uint8, uint16, uint32, uint64, uint)
             VALUES (1, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0)
             """)
@@ -251,7 +251,7 @@ struct StoreFetchTests {
         let value = SavePrimitives(bool: true, int8: 0, int: 0, uint64: 0, float: 0, double: 0, date: Date(), character: "x",
                                    string: "", uuid: UUID(), url: URL(string: "a:b")!, data: Data(), mood: .happy, priority: nil, missing: nil)
         try await store.save(value)
-        try await store.rows("UPDATE Q_SavePrimitives SET uuid = 'not a uuid'")
+        try await store.execute("UPDATE Q_SavePrimitives SET uuid = 'not a uuid'")
 
         await #expect {
             _ = try await store.fetchAll(SavePrimitives.self)
@@ -267,7 +267,7 @@ struct StoreFetchTests {
         let value = SavePrimitives(bool: true, int8: 0, int: 0, uint64: 0, float: 0, double: 0, date: Date(), character: "x",
                                    string: "", uuid: UUID(), url: URL(string: "a:b")!, data: Data(), mood: .happy, priority: nil, missing: nil)
         try await store.save(value)
-        try await store.rows("UPDATE Q_SavePrimitives SET mood = 'ecstatic', priority = 5")
+        try await store.execute("UPDATE Q_SavePrimitives SET mood = 'ecstatic', priority = 5")
 
         await #expect {
             _ = try await store.fetchAll(SavePrimitives.self)
@@ -442,7 +442,7 @@ struct StoreFetchTests {
         let store = try Store(schema: try Schema(SaveNode.self))
         try await store.save(SaveNode(id: 1, children: [SaveNode(id: 2, children: [], links: [:])], links: [:]))
         // no value can be its own descendant, but the rows can say so
-        try await store.rows(#"INSERT INTO Q_SaveNode_children (owner, "order", value) VALUES (2, 0, 1)"#)
+        try await store.execute(#"INSERT INTO Q_SaveNode_children (owner, "order", value) VALUES (2, 0, 1)"#)
 
         await #expect {
             _ = try await store.fetchAll(SaveNode.self)
@@ -459,7 +459,7 @@ struct StoreFetchTests {
         let store = try Store(schema: try Schema(Book.self))
         try await store.save(Book(id: 1, title: "T", author: Author(id: "a", name: "A"), editor: nil,
                                   tags: [], chapters: [], ratings: [:], reviewers: []))
-        try await store.rows("DELETE FROM Q_Book_author")
+        try await store.execute("DELETE FROM Q_Book_author")
 
         await #expect {
             _ = try await store.fetchAll(Book.self)
@@ -476,7 +476,7 @@ struct StoreFetchTests {
                         tags: [], chapters: [], ratings: [:], reviewers: [])
         let store = try Store(schema: try Schema(Book.self))
         try await store.save(book)
-        try await store.rows("DELETE FROM Q_Book_editor")
+        try await store.execute("DELETE FROM Q_Book_editor")
 
         #expect(try await store.fetchAll(Book.self).first?.editor == nil)
     }

@@ -85,6 +85,14 @@ public actor Store {
     internal func unregister(_ id: StatementTracerID) {
         connection.unregister(id)
     }
+    
+    internal func execute(_ sql: String) throws(StoreError) {
+        do {
+            return try connection.execute(sql)
+        } catch {
+            throw .sqlite(error)
+        }
+    }
 
     /// Every row `sql` produces. For tests and debugging.
     internal func rows(_ sql: String, _ bindings: Array<SQLiteValue> = []) throws(StoreError) -> Array<Array<SQLiteValue>> {

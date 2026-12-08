@@ -656,7 +656,7 @@ struct StoreSaveTests {
         let ada = Author(id: "ada", name: "Ada")
         let store = try Store(schema: try Schema(Book.self))
         try await store.save(book(chapters: [Chapter(title: "1"), Chapter(title: "2")], reviewers: [ada]))
-        try await store.rows("DELETE FROM Q_Book WHERE id = 1")
+        try await store.execute("DELETE FROM Q_Book WHERE id = 1")
 
         // the join rows cascade from the book, and their values follow them
         #expect(try await store.rows("SELECT COUNT(*) FROM Q_Book_chapters") == [[.integer(0)]])
@@ -672,7 +672,7 @@ struct StoreSaveTests {
         ])
         let store = try Store(schema: try Schema(SaveFolder.self))
         try await store.save(tree, SaveFolder(name: "unrelated", children: []))
-        try await store.rows("DELETE FROM Q_SaveFolder WHERE name = 'root'")
+        try await store.execute("DELETE FROM Q_SaveFolder WHERE name = 'root'")
 
         #expect(try await store.rows("SELECT name FROM Q_SaveFolder") == [[.text("unrelated")]])
         #expect(try await store.rows("SELECT COUNT(*) FROM Q_SaveFolder_children") == [[.integer(0)]])
@@ -818,7 +818,7 @@ struct StoreSaveTests {
     func generatedIDsNeverReuseDeletedOnes() async throws {
         let store = try Store(schema: try Schema(SaveNote.self))
         try await store.save(SaveNote(text: "1", pinned: false, rating: nil), SaveNote(text: "2", pinned: false, rating: nil))
-        try await store.rows("DELETE FROM Q_SaveNote WHERE id = 2")
+        try await store.execute("DELETE FROM Q_SaveNote WHERE id = 2")
         try await store.save(SaveNote(text: "3", pinned: false, rating: nil))
 
         // AUTOINCREMENT's promise: 2 was issued once, so it's never issued again
@@ -831,7 +831,7 @@ struct StoreSaveTests {
     @Test
     func generatedIDsFollowRowsInsertedElsewhere() async throws {
         let store = try Store(schema: try Schema(SaveNote.self))
-        try await store.rows("INSERT INTO Q_SaveNote (id, text, pinned) VALUES (41, 'manual', 0)")
+        try await store.execute("INSERT INTO Q_SaveNote (id, text, pinned) VALUES (41, 'manual', 0)")
         try await store.save(SaveNote(text: "next", pinned: false, rating: nil))
 
         #expect(try await store.rows("SELECT id FROM Q_SaveNote WHERE text = 'next'") == [[.integer(42)]])

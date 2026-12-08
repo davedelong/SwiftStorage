@@ -65,7 +65,9 @@ extension SQLExecutor {
             // SQLite asks for permission to read each column as it prepares a statement
             sqlite3_set_authorizer(handle, { context, action, table, _, _, _ in
                 if action == SQLITE_READ, let context, let table {
-                    Unmanaged<TablesRead>.fromOpaque(context).takeUnretainedValue().tables.insert(Name(String(cString: table)))
+                    let name = Name<Table>(String(cString: table))
+                    let readContent = Unmanaged<TablesRead>.fromOpaque(context).takeUnretainedValue()
+                    readContent.tables.insert(name)
                 }
                 return SQLITE_OK
             }, Unmanaged.passUnretained(reads).toOpaque())
