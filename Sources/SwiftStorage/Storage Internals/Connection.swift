@@ -26,9 +26,21 @@ public struct SQLiteError: Error, CustomStringConvertible {
     }
 }
 
+/// Called with the SQL of each statement as it starts, with its parameters left as `?`. It mustn't use the connection.
+typealias StatementTracer = (String) -> Void
+
+/// A registered `StatementTracer`.
+struct StatementTracerID: Hashable, Sendable {
+    fileprivate let rawValue: Int
+}
+
 protocol SQLExecutor {
     var maximumParameterCount: Int { get }
     func withHandle<T>(_ perform: (OpaquePointer) throws -> T) throws(SQLiteError) -> T
+    /// Calls `tracer` for every statement, until it's unregistered.
+    func register(_ tracer: @escaping StatementTracer) -> StatementTracerID
+    /// Does nothing if the tracer is already unregistered.
+    func unregister(_ id: StatementTracerID)
 }
 
 /// An open `sqlite3` database handle.
@@ -40,6 +52,10 @@ internal final class Connection: SQLExecutor {
     private let handle: OpaquePointer
     
     let maximumParameterCount: Int
+    
+    // in the order they were registered
+    private var tracers = Array<(id: StatementTracerID, trace: StatementTracer)>()
+    private var tracerCount = 0
     
     init(location: Store.Location) throws(SQLiteError) {
         let path: String
@@ -89,6 +105,32 @@ internal final class Connection: SQLExecutor {
         }
     }
     
+    func register(_ tracer: @escaping StatementTracer) -> StatementTracerID {
+        tracerCount += 1
+        let id = StatementTracerID(rawValue: tracerCount)
+        tracers.append((id, tracer))
+        if tracers.count == 1 { startTracing() }
+        return id
+    }
+    
+    func unregister(_ id: StatementTracerID) {
+        tracers.removeAll { $0.id == id }
+        if tracers.isEmpty { sqlite3_trace_v2(handle, 0, nil, nil) }
+    }
+    
+    /// SQLite only allows one trace per connection, so this one calls every tracer.
+    private func startTracing() {
+        // unretained, because the connection closes the handle before it goes away
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        sqlite3_trace_v2(handle, UInt32(SQLITE_TRACE_STMT), { _, context, _, sql in
+            guard let context, let sql else { return 0 }
+            let connection = Unmanaged<Connection>.fromOpaque(context).takeUnretainedValue()
+            let text = String(cString: sql.assumingMemoryBound(to: CChar.self))
+            for tracer in connection.tracers { tracer.trace(text) }
+            return 0
+        }, context)
+    }
+    
     
 }
 
@@ -134,27 +176,6 @@ extension SQLExecutor {
         }
     }
 
-    /// Runs `body`, calling `onStatement` with the SQL of each statement as it starts. Parameters are left as `?`.
-    ///
-    /// A connection has only one trace at a time, so `body` can't start another.
-    func tracing<T>(_ onStatement: @escaping (String) -> Void, _ body: () throws -> T) throws -> T {
-        let trace = Trace(onStatement)
-        try withHandle { handle in
-            let rc = sqlite3_trace_v2(handle, UInt32(SQLITE_TRACE_STMT), { _, context, _, sql in
-                guard let context, let sql else { return 0 }
-                let trace = Unmanaged<Trace>.fromOpaque(context).takeUnretainedValue()
-                trace.onStatement(String(cString: sql.assumingMemoryBound(to: CChar.self)))
-                return 0
-            }, Unmanaged.passUnretained(trace).toOpaque())
-            guard rc == SQLITE_OK else { throw SQLiteError(code: rc, message: nil, handle: handle) }
-        }
-        // SQLite doesn't retain the trace
-        return try withExtendedLifetime(trace) {
-            defer { _ = try? withHandle { sqlite3_trace_v2($0, 0, nil, nil) } }
-            return try body()
-        }
-    }
-
     /// Runs a single statement with `bindings` as its parameters, returning every row it produces.
     @discardableResult
     func query(_ sql: String, _ bindings: Array<SQLiteValue> = []) throws(SQLiteError) -> Array<Array<SQLiteValue>> {
@@ -194,10 +215,4 @@ extension SQLExecutor {
     private func rows(_ sql: String) throws(SQLiteError) -> Array<Array<String?>> {
         try query(sql).map { $0.map(\.string) }
     }
-}
-
-/// What a trace calls, as an object SQLite can hold a pointer to.
-private final class Trace {
-    let onStatement: (String) -> Void
-    init(_ onStatement: @escaping (String) -> Void) { self.onStatement = onStatement }
 }

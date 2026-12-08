@@ -117,4 +117,7 @@ struct LimitedExecutor: SQLExecutor {
     func withHandle<T>(_ perform: (OpaquePointer) throws -> T) throws(SQLiteError) -> T {
         try base.withHandle(perform)
     }
+
+    func register(_ tracer: @escaping StatementTracer) -> StatementTracerID { base.register(tracer) }
+    func unregister(_ id: StatementTracerID) { base.unregister(id) }
 }

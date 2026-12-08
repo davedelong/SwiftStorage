@@ -61,6 +61,15 @@ public actor Store {
         
     }
 
+    /// Calls `tracer` for every statement the store runs, until it's unregistered.
+    internal func register(_ tracer: @escaping @Sendable (String) -> Void) -> StatementTracerID {
+        connection.register(tracer)
+    }
+
+    internal func unregister(_ id: StatementTracerID) {
+        connection.unregister(id)
+    }
+
     /// Every row `sql` produces. For tests and debugging.
     internal func rows(_ sql: String, _ bindings: Array<SQLiteValue> = []) throws(StoreError) -> Array<Array<SQLiteValue>> {
         do {
