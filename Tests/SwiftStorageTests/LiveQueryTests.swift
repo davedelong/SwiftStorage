@@ -110,7 +110,7 @@ struct LiveQueryTests {
     func argumentsAreTheSameAsFetching() async throws {
         let store = try await store()
         let all = store.observeAll(LivePerson.self, sort: { $0.name.descending() }, limit: 1, offset: 1)
-        let trailing: LiveQuery<LivePerson> = store.observeAll { $0.name.descending() }
+        let trailing: ObservedQuery<LivePerson> = store.observeAll { $0.name.descending() }
         let filtered = store.observe(LivePerson.self, sort: { $0.name.descending() }, limit: 1) { $0.name < "C" }
         let bool = store.observe(LivePerson.self) { $0.isActive }
         let matching = store.observe(matching: Filter<LivePerson> { $0.id > 1 }, sort: Sort.sorts { [$0.id.descending()] }, offset: 1)
@@ -339,7 +339,7 @@ struct LiveQueryTests {
     @Test
     func valuesAreNotCurrentOnceTheirQueryIsGone() async throws {
         let store = try await store()
-        var people: LiveQuery<LivePerson>? = store.observeAll(LivePerson.self)
+        var people: ObservedQuery<LivePerson>? = store.observeAll(LivePerson.self)
         try await store.settle()
         let values = try #require(people?.values)
         let changes = ChangeCounter()
@@ -355,7 +355,7 @@ struct LiveQueryTests {
     // MARK: - Identical results
 
     /// Whether `people` gets new values after `change`.
-    private func isReplaced<T>(_ query: LiveQuery<T>, in store: Store, by change: () async throws -> Void) async throws -> Bool {
+    private func isReplaced<T>(_ query: ObservedQuery<T>, in store: Store, by change: () async throws -> Void) async throws -> Bool {
         let values = query.values, changes = ChangeCounter()
         changes.track {
             _ = query.values
@@ -684,7 +684,7 @@ struct LiveQueryTests {
     @Test
     func stopsWhenDeallocated() async throws {
         let store = try await store()
-        var people: LiveQuery<LivePerson>? = store.observeAll(LivePerson.self)
+        var people: ObservedQuery<LivePerson>? = store.observeAll(LivePerson.self)
         weak let weakPeople = people
         try await store.settle()
 
@@ -706,7 +706,7 @@ struct LiveQueryTests {
     func keepsItsStoreUntilDeallocated() async throws {
         var store: Store? = try await store()
         weak let weakStore = store
-        var people: LiveQuery<LivePerson>? = store?.observeAll(LivePerson.self)
+        var people: ObservedQuery<LivePerson>? = store?.observeAll(LivePerson.self)
         try await store?.settle()
         store = nil
         #expect(weakStore != nil)
@@ -719,8 +719,8 @@ struct LiveQueryTests {
     // MARK: - Other actors
 
     private actor Owner {
-        private var people: LiveQuery<LivePerson>?
-        private var unsendable: LiveQuery<LiveUnsendable>?
+        private var people: ObservedQuery<LivePerson>?
+        private var unsendable: ObservedQuery<LiveUnsendable>?
 
         func start(_ store: Store) {
             people = store.observeAll(LivePerson.self)

@@ -1,5 +1,5 @@
 //
-//  ForEach+LiveQuery.swift
+//  ForEach+ObservedQuery.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/8/26.
@@ -19,7 +19,7 @@ extension ForEach {
     /// ```
     ///
     /// Each value is loaded when its row appears. `ForEach(people.values)` also works for `Identifiable` values, but it loads all of them.
-    public init<T>(_ query: LiveQuery<T>, @ViewBuilder content: @escaping (T) -> Content) where Data == LiveRowCollection<T>, ID == LiveRow.ID, Content: View {
+    public init<T>(_ query: ObservedQuery<T>, @ViewBuilder content: @escaping (T) -> Content) where Data == LiveRowCollection<T>, ID == LiveRow.ID, Content: View {
         let values = query.values
         self.init(LiveRowCollection(values: values), id: \.id) { row in content(values[row.index]) }
     }
@@ -39,7 +39,7 @@ public struct LiveRow: Identifiable {
 /// The positions of a query's values.
 public struct LiveRowCollection<T>: RandomAccessCollection {
 
-    fileprivate let values: LiveValues<T>
+    fileprivate let values: ObservedValues<T>
 
     public var startIndex: Int { values.startIndex }
     public var endIndex: Int { values.endIndex }

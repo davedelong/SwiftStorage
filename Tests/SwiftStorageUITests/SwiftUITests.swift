@@ -23,7 +23,7 @@ struct Thing { var name: String }
     var bodies = Array<Array<String>>()
     /// The rows that were made.
     var rows = Set<String>()
-    weak var query: LiveQuery<Person>?
+    weak var query: ObservedQuery<Person>?
 }
 
 @MainActor @Observable final class Model {
@@ -72,7 +72,7 @@ struct Thing { var name: String }
 }
 
 private struct PeopleList: View {
-    @Fetched var people: LiveQuery<Person>
+    @Fetched var people: ObservedQuery<Person>
     let log: ViewLog
 
     init(search: String, lowercased: Bool = false, log: ViewLog) {
@@ -112,7 +112,7 @@ private struct Parent: View {
 
 /// Never reads any values itself.
 private struct LazyPeople: View {
-    @Fetched var people: LiveQuery<Person>
+    @Fetched var people: ObservedQuery<Person>
     let log: ViewLog
     let usesList: Bool
 
@@ -131,8 +131,8 @@ private struct LazyPeople: View {
 }
 
 private struct Things: View {
-    @Fetched(sort: { $0.name.descending() }, limit: 2) var things: LiveQuery<Thing>
-    @Fetched(matching: Filter { $0.name == "a" }) var matching: LiveQuery<Thing>
+    @Fetched(sort: { $0.name.descending() }, limit: 2) var things: ObservedQuery<Thing>
+    @Fetched(matching: Filter { $0.name == "a" }) var matching: ObservedQuery<Thing>
     let log: ViewLog
 
     var body: some View {

@@ -1,5 +1,5 @@
 //
-//  LiveQuery.swift
+//  ObservedQuery.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/8/26.
@@ -15,10 +15,10 @@ import Observation
 ///
 /// It belongs to the actor that creates it, and updates there for as long as something holds onto it.
 @Observable
-public final class LiveQuery<T> {
+public final class ObservedQuery<T> {
 
     /// The latest results; empty until the first ones arrive.
-    public private(set) var values: LiveValues<T>
+    public private(set) var values: ObservedValues<T>
 
     /// Whether the first results have arrived.
     public private(set) var isLoaded = false
@@ -53,8 +53,8 @@ public final class LiveQuery<T> {
     @ObservationIgnored private weak let owner: (any Actor)?
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    internal init(_ request: LiveRequest<T>, in store: Store, owner: isolated any Actor) {
-        self.values = LiveValues(results: LiveResults(LiveRows(.for(T.self), schema: store.schema)))
+    internal init(_ request: ObservedRequest<T>, in store: Store, owner: isolated any Actor) {
+        self.values = ObservedValues(results: LiveResults(LiveRows(.for(T.self), schema: store.schema)))
         self.filter = request.filter
         self.sort = request.sort
         self.limit = request.limit
@@ -97,8 +97,8 @@ public final class LiveQuery<T> {
         precondition(offset >= 0, "An offset can't be negative")
 
         task?.cancel()
-        let request = LiveRequest(filter: filter, sort: sort, limit: limit, offset: offset)
-        let subscriber = LiveSubscriber(owner: owner, query: self, latest: isLoaded ? values.results.rows : nil)
+        let request = ObservedRequest(filter: filter, sort: sort, limit: limit, offset: offset)
+        let subscriber = ObservedQuerySubscriber(owner: owner, query: self, latest: isLoaded ? values.results.rows : nil)
         task = Task { [store] in
             await store.run(request, for: subscriber)
         }
@@ -110,7 +110,7 @@ public final class LiveQuery<T> {
             case .success(let rows):
                 if let rows {
                     let old = values
-                    values = LiveValues(results: LiveResults(rows))
+                    values = ObservedValues(results: LiveResults(rows))
                     old.results.retire()
                 }
                 if isLoaded == false { isLoaded = true }
@@ -122,7 +122,7 @@ public final class LiveQuery<T> {
 }
 
 /// What a live query asks for.
-package struct LiveRequest<T>: Sendable {
+package struct ObservedRequest<T>: Sendable {
     package var filter: Filter<T>
     package var sort: Array<Sort<T>>
     package var limit: Int?
@@ -143,17 +143,17 @@ package struct LiveRequest<T>: Sendable {
     /// Equal for requests that find the same values in `store`.
     ///
     /// Requests that use Swift functions aren't equal unless they're copies of each other.
-    package func identity(in store: Store) -> LiveRequestIdentity {
+    package func identity(in store: Store) -> ObservedRequestIdentity {
         do {
             let select = try store.idSelect(filter, sort: sort, limit: limit, offset: offset)
-            return LiveRequestIdentity(sql: select.sql, bindings: select.bindings)
+            return ObservedRequestIdentity(sql: select.sql, bindings: select.bindings)
         } catch {
-            return LiveRequestIdentity(sql: "\(error)", bindings: [])
+            return ObservedRequestIdentity(sql: "\(error)", bindings: [])
         }
     }
 }
 
-package struct LiveRequestIdentity: Equatable, Sendable {
+package struct ObservedRequestIdentity: Equatable, Sendable {
     fileprivate let sql: String
     fileprivate let bindings: Array<SQLiteValue>
 }
@@ -161,14 +161,14 @@ package struct LiveRequestIdentity: Equatable, Sendable {
 /// Gives a query its results, without keeping the query or its actor alive.
 // Unchecked because the query isn't Sendable, but it's only used by the actor it belongs to,
 // and `latest` is only used by the task that delivers results.
-internal final class LiveSubscriber<T>: @unchecked Sendable {
+internal final class ObservedQuerySubscriber<T>: @unchecked Sendable {
 
     private weak let owner: (any Actor)?
-    private weak let query: LiveQuery<T>?
+    private weak let query: ObservedQuery<T>?
     /// The query's results.
     private weak var latest: LiveRows?
 
-    fileprivate init(owner: (any Actor)?, query: LiveQuery<T>, latest: LiveRows?) {
+    fileprivate init(owner: (any Actor)?, query: ObservedQuery<T>, latest: LiveRows?) {
         self.latest = latest
         self.owner = owner
         self.query = query

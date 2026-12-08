@@ -17,8 +17,11 @@ extension Store {
     /// ```
     ///
     /// The arguments are the same as `fetchAll`'s. The query belongs to the actor calling this.
-    public func observeAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
-                              limit: Int? = nil, offset: Int = 0, isolation: isolated any Actor = #isolation) -> LiveQuery<T> {
+    public func observeAll<T>(_ type: T.Type = T.self,
+                              @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+                              limit: Int? = nil,
+                              offset: Int = 0,
+                              isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
         observe(type, matching: Filter(and: []), sort: Sort.sorts(sort), limit: limit, offset: offset, isolation: isolation)
     }
 
@@ -30,9 +33,12 @@ extension Store {
     ///
     /// The arguments are the same as `fetch`'s, but what would make `fetch` throw is in the query's `error` instead.
     /// The query belongs to the actor calling this.
-    public func observe<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
-                           limit: Int? = nil, offset: Int = 0, isolation: isolated any Actor = #isolation,
-                           where filter: (Matcher<T, T>) -> Filter<T>) -> LiveQuery<T> {
+    public func observe<T>(_ type: T.Type = T.self,
+                           @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+                           limit: Int? = nil,
+                           offset: Int = 0,
+                           isolation: isolated any Actor = #isolation,
+                           where filter: (Matcher<T, T>) -> Filter<T>) -> ObservedQuery<T> {
         observe(type, matching: Filter(filter), sort: Sort.sorts(sort), limit: limit, offset: offset, isolation: isolation)
     }
 
@@ -41,22 +47,29 @@ extension Store {
     /// ```swift
     /// let people = store.observe(Person.self) { $0.isActive }
     /// ```
-    public func observe<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
-                           limit: Int? = nil, offset: Int = 0, isolation: isolated any Actor = #isolation,
-                           where filter: (Matcher<T, T>) -> Matcher<T, Bool>) -> LiveQuery<T> {
+    public func observe<T>(_ type: T.Type = T.self,
+                           @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+                           limit: Int? = nil,
+                           offset: Int = 0,
+                           isolation: isolated any Actor = #isolation,
+                           where filter: (Matcher<T, T>) -> Matcher<T, Bool>) -> ObservedQuery<T> {
         observe(type, matching: Filter { Filter(filter($0)) }, sort: Sort.sorts(sort), limit: limit, offset: offset, isolation: isolation)
     }
 
     /// The stored values of `type` that `filter` matches, kept up to date as the store changes.
-    public func observe<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = [],
-                           limit: Int? = nil, offset: Int = 0, isolation: isolated any Actor = #isolation) -> LiveQuery<T> {
-        LiveQuery(LiveRequest(filter: filter, sort: sort, limit: limit, offset: offset), in: self, owner: isolation)
+    public func observe<T>(_ type: T.Type = T.self,
+                           matching filter: Filter<T>,
+                           sort: Array<Sort<T>> = [],
+                           limit: Int? = nil,
+                           offset: Int = 0,
+                           isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
+        ObservedQuery(ObservedRequest(filter: filter, sort: sort, limit: limit, offset: offset), in: self, owner: isolation)
     }
 
     // MARK: - Running
 
     /// Runs a live query, and again after each change that could affect it, until its task is cancelled or it's gone.
-    internal nonisolated func run<T>(_ request: LiveRequest<T>, for subscriber: LiveSubscriber<T>) async {
+    internal nonisolated func run<T>(_ request: ObservedRequest<T>, for subscriber: ObservedQuerySubscriber<T>) async {
         // it's easy to change several things at once, when only the last change matters
         guard Task.isCancelled == false else { return }
 
@@ -77,12 +90,12 @@ extension Store {
 
     /// Returns the version of the store that the results are from, or nil if they're not wanted.
     // separate from `run`, so that it doesn't hold onto the results while it waits
-    private nonisolated func update<T>(_ subscriber: LiveSubscriber<T>, from query: PreparedLiveQuery) async -> Int? {
+    private nonisolated func update<T>(_ subscriber: ObservedQuerySubscriber<T>, from query: PreparedLiveQuery) async -> Int? {
         let (result, version) = await results(of: query)
         return await subscriber.deliver(result) ? version : nil
     }
 
-    private func prepare<T>(_ request: LiveRequest<T>) throws(StoreError) -> PreparedLiveQuery {
+    private func prepare<T>(_ request: ObservedRequest<T>) throws(StoreError) -> PreparedLiveQuery {
         let type = TypeDescriptor.for(T.self)
         let select = try idSelect(request.filter, sort: request.sort, limit: request.limit, offset: request.offset)
         do {

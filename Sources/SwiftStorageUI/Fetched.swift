@@ -22,7 +22,7 @@ extension EnvironmentValues {
 ///
 /// ```swift
 /// struct PeopleList: View {
-///     @Fetched(sort: { $0.lastName.ascending() }, where: { $0.isActive }) var people: LiveQuery<Person>
+///     @Fetched(sort: { $0.lastName.ascending() }, where: { $0.isActive }) var people: ObservedQuery<Person>
 ///
 ///     var body: some View {
 ///         List {
@@ -47,31 +47,31 @@ public struct Fetched<T>: @MainActor DynamicProperty {
 
     @Environment(\.store) private var store
     @State private var storage = Storage()
-    private let request: LiveRequest<T>
+    private let request: ObservedRequest<T>
 
     /// Every stored value, or as many of them as asked for.
     public init(@SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] }, limit: Int? = nil, offset: Int = 0) {
-        self.request = LiveRequest(sort: sort, limit: limit, offset: offset)
+        self.request = ObservedRequest(sort: sort, limit: limit, offset: offset)
     }
 
     /// The stored values that `filter` matches.
     public init(@SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] }, limit: Int? = nil, offset: Int = 0,
                 where filter: (Matcher<T, T>) -> Filter<T>) {
-        self.request = LiveRequest(filter: Filter(filter), sort: sort, limit: limit, offset: offset)
+        self.request = ObservedRequest(filter: Filter(filter), sort: sort, limit: limit, offset: offset)
     }
 
     /// The stored values whose Bool property is true.
     public init(@SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] }, limit: Int? = nil, offset: Int = 0,
                 where filter: (Matcher<T, T>) -> Matcher<T, Bool>) {
-        self.request = LiveRequest(filter: Filter { Filter(filter($0)) }, sort: sort, limit: limit, offset: offset)
+        self.request = ObservedRequest(filter: Filter { Filter(filter($0)) }, sort: sort, limit: limit, offset: offset)
     }
 
     /// The stored values that `filter` matches.
     public init(matching filter: Filter<T>, sort: Array<Sort<T>> = [], limit: Int? = nil, offset: Int = 0) {
-        self.request = LiveRequest(filter: filter, sort: sort, limit: limit, offset: offset)
+        self.request = ObservedRequest(filter: filter, sort: sort, limit: limit, offset: offset)
     }
 
-    public var wrappedValue: LiveQuery<T> {
+    public var wrappedValue: ObservedQuery<T> {
         guard let query = storage.query else { fatalError("@Fetched can only be used in a view's body") }
         return query
     }
@@ -86,11 +86,11 @@ public struct Fetched<T>: @MainActor DynamicProperty {
     @MainActor
     private final class Storage {
 
-        private(set) var query: LiveQuery<T>?
+        private(set) var query: ObservedQuery<T>?
         private weak var store: Store?
-        private var identity: LiveRequestIdentity?
+        private var identity: ObservedRequestIdentity?
 
-        func update(_ request: LiveRequest<T>, in store: Store) {
+        func update(_ request: ObservedRequest<T>, in store: Store) {
             let newIdentity = request.identity(in: store)
             if let query, store === self.store {
                 // the view was given something different

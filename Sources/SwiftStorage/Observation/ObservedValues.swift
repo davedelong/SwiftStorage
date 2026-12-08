@@ -1,5 +1,5 @@
 //
-//  LiveValues.swift
+//  ObservedValues.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/8/26.
@@ -7,13 +7,13 @@
 
 import Observation
 
-/// The results of a `LiveQuery`.
+/// The results of a `ObservedQuery`.
 ///
 /// They never change: when the database does, the query gets new ones.
 ///
 /// Values are loaded in batches, the first time one of them is used. If that fails, because of a disk error or a row that
 /// was edited by hand, it's a fatal error.
-public struct LiveValues<T>: RandomAccessCollection {
+public struct ObservedValues<T>: RandomAccessCollection {
 
     internal let results: LiveResults<T>
 
@@ -42,7 +42,7 @@ package struct LiveRowID: Hashable, Sendable {
     fileprivate let value: SQLiteValue
 }
 
-/// What copies of a `LiveValues` share.
+/// What copies of a `ObservedValues` share.
 @Observable
 internal final class LiveResults<T> {
 

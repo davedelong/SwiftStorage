@@ -30,7 +30,7 @@ extension Store {
     }
 }
 
-extension LiveValues {
+extension ObservedValues {
     fileprivate var loadedBatches: Set<Int> { results.rows.loadedBatches }
     fileprivate var isPinned: Bool { results.rows.isPinned }
 }
@@ -242,7 +242,7 @@ final class LiveBatchTests {
         let store = try await store()
         let people = store.observeAll(LivePerson.self)
         try await store.settle()
-        var old: LiveValues<LivePerson>? = people.values
+        var old: ObservedValues<LivePerson>? = people.values
         try await store.deleteAll(LivePerson.self)
         try await store.settle()
 
@@ -290,7 +290,7 @@ final class LiveBatchTests {
     @Test
     func deallocatedQueriesLetGoOfTheirSnapshot() async throws {
         let store = try await store()
-        var people: LiveQuery<LivePerson>? = store.observeAll(LivePerson.self)
+        var people: ObservedQuery<LivePerson>? = store.observeAll(LivePerson.self)
         try await store.settle()
         #expect(people?.values.isPinned == true)
         people = nil
@@ -319,7 +319,7 @@ final class LiveBatchTests {
     @Test
     func keptResultsOfADeallocatedQueryAreLoadedEventually() async throws {
         let store = try await store(delay: .milliseconds(50))
-        var people: LiveQuery<LivePerson>? = store.observeAll(LivePerson.self)
+        var people: ObservedQuery<LivePerson>? = store.observeAll(LivePerson.self)
         try await store.settle()
         let old = try #require(people?.values)
         people = nil
@@ -334,7 +334,7 @@ final class LiveBatchTests {
     func keptResultsOutliveTheStore() async throws {
         var store: Store? = try await store()
         weak let weakStore = store
-        var people: LiveQuery<LivePerson>? = store?.observeAll(LivePerson.self)
+        var people: ObservedQuery<LivePerson>? = store?.observeAll(LivePerson.self)
         try await store?.settle()
         let old = try #require(people?.values)
         people = nil
@@ -431,7 +431,7 @@ final class LiveBatchTests {
         var isDone = false
         Task { _ = await saving.result; isDone = true }
 
-        var kept = Array<LiveValues<LivePerson>>()
+        var kept = Array<ObservedValues<LivePerson>>()
         while isDone == false {
             for query in queries {
                 let values = query.values
