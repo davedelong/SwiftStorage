@@ -17,7 +17,7 @@ extension Collection where Element: Collection, Element.SubSequence: Equatable {
             let end = other.index(start, offsetBy: longestPrefix.count, limitedBy: other.endIndex) ?? other.endIndex
             var otherSlice = other[start ..< end]
             
-            if longestPrefix.count > otherSlice.count { longestPrefix = otherSlice }
+            if longestPrefix.count > otherSlice.count { longestPrefix = longestPrefix.prefix(otherSlice.count) }
             
             while longestPrefix != otherSlice, longestPrefix.count > 0, otherSlice.count > 0 {
                 longestPrefix = longestPrefix.dropLast()
