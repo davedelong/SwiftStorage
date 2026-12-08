@@ -9,6 +9,8 @@ extension Filter {
 
     /// A condition written in SQL, for what the other filters can't express.
     ///
+    /// This is internal because the text isn't checked against the schema, and it runs as SQL wherever it came from.
+    ///
     /// ```swift
     /// try await store.fetch(Person.self) { $0.age > 18 && .sql("\($0.name) GLOB \(pattern)") }
     /// ```
@@ -18,14 +20,14 @@ extension Filter {
     /// the fetch throws `StoreError.invalidSQL` if it isn't.
     ///
     /// Unlike in other filters, nil follows SQL's rules: comparing with it is neither true nor false, and negating that changes nothing.
-    public static func sql(_ sql: FilterSQL) -> Self {
+    internal static func sql(_ sql: FilterSQL) -> Self {
         Filter(.sql(sql))
     }
 
 }
 
 /// The text of `Filter.sql(_:)`.
-public struct FilterSQL: Sendable, ExpressibleByStringInterpolation {
+internal struct FilterSQL: Sendable, ExpressibleByStringInterpolation {
 
     internal enum Piece: Sendable {
         case text(String)
@@ -36,34 +38,34 @@ public struct FilterSQL: Sendable, ExpressibleByStringInterpolation {
 
     internal var pieces: Array<Piece>
 
-    public init(stringLiteral value: String) {
+    init(stringLiteral value: String) {
         self.pieces = [.text(value)]
     }
 
-    public init(stringInterpolation: StringInterpolation) {
+    init(stringInterpolation: StringInterpolation) {
         self.pieces = stringInterpolation.pieces
     }
 
-    public struct StringInterpolation: StringInterpolationProtocol {
+    struct StringInterpolation: StringInterpolationProtocol {
 
         fileprivate var pieces = Array<Piece>()
 
-        public init(literalCapacity: Int, interpolationCount: Int) { }
+        init(literalCapacity: Int, interpolationCount: Int) { }
 
-        public mutating func appendLiteral(_ literal: String) { pieces.append(.text(literal)) }
+        mutating func appendLiteral(_ literal: String) { pieces.append(.text(literal)) }
 
         /// A property.
-        public mutating func appendInterpolation<T, V>(_ matcher: Matcher<T, V>) { pieces.append(.operand(matcher.operand)) }
+        mutating func appendInterpolation<T, V>(_ matcher: Matcher<T, V>) { pieces.append(.operand(matcher.operand)) }
 
         /// Another filter, as a condition.
-        public mutating func appendInterpolation<T>(_ filter: Filter<T>) { pieces.append(.filter(filter.node)) }
+        mutating func appendInterpolation<T>(_ filter: Filter<T>) { pieces.append(.filter(filter.node)) }
 
         /// A value.
-        public mutating func appendInterpolation<V>(_ value: V) { pieces.append(.operand(FilterOperand(value))) }
+        mutating func appendInterpolation<V>(_ value: V) { pieces.append(.operand(FilterOperand(value))) }
 
         /// A list of values in parentheses, for `IN`.
-        public mutating func appendInterpolation<V>(_ values: Array<V>) { pieces.append(.list(values.map { FilterOperand($0) })) }
-        public mutating func appendInterpolation<V>(_ values: Set<V>) { pieces.append(.list(values.map { FilterOperand($0) })) }
+        mutating func appendInterpolation<V>(_ values: Array<V>) { pieces.append(.list(values.map { FilterOperand($0) })) }
+        mutating func appendInterpolation<V>(_ values: Set<V>) { pieces.append(.list(values.map { FilterOperand($0) })) }
     }
 
     /// Why the text can't be used, if it can't: things that would otherwise run, but not as whoever wrote it meant.
