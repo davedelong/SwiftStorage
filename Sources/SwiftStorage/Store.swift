@@ -22,7 +22,8 @@ public actor Store {
     public let location: Location
 
     private let tables: Array<StoredTable>
-    internal let connection: SQLExecutor
+    internal let connection: Connection
+    internal let changes = ChangeLog()
     private let migrator: any StoreMigrator
     
     internal var sqlTableNames: Set<Name<Table>> {
@@ -57,6 +58,8 @@ public actor Store {
             
             let existingTables = try self.connection.tableDefinitions
             try migrator.migrate(existingTables: existingTables, schema: schema, using: connection)
+            
+            connection.onCommit = { [changes] in changes.record($0) }
         } catch {
             throw .init(error)
         }

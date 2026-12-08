@@ -1,0 +1,85 @@
+//
+//  ChangeLog.swift
+//  ORM
+//
+//  Created by Dave DeLong on 12/8/26.
+//
+
+import SQLite3
+import SQLiteSyntax
+
+/// When each of a store's tables last changed.
+internal final class ChangeLog {
+
+    /// The number of commits that have changed something.
+    private(set) var version = 0
+
+    private var versions = Dictionary<Name<Table>, Int>()
+
+    /// Records a commit that changed `tables`.
+    func record(_ tables: Set<Name<Table>>) {
+        version += 1
+        for table in tables { versions[table] = version }
+    }
+
+    /// The version of the last commit that changed any of `tables`; 0 if none has.
+    func version(of tables: Set<Name<Table>>) -> Int {
+        tables.reduce(0) { max($0, versions[$1] ?? 0) }
+    }
+
+    /// The tables changed by commits after `version`.
+    func tables(changedSince version: Int) -> Set<Name<Table>> {
+        Set(versions.filter { $0.value > version }.keys)
+    }
+}
+
+// MARK: - What a query depends on
+
+extension SQLExecutor {
+
+    /// The tables that running `sql` would read, including ones it only uses in joins and subqueries.
+    func tablesRead(by sql: String) throws(SQLiteError) -> Set<Name<Table>> {
+        let reads = TablesRead()
+        try withHandle { handle in
+            // SQLite asks for permission to read each column as it prepares a statement
+            sqlite3_set_authorizer(handle, { context, action, table, _, _, _ in
+                if action == SQLITE_READ, let context, let table {
+                    Unmanaged<TablesRead>.fromOpaque(context).takeUnretainedValue().tables.insert(Name(String(cString: table)))
+                }
+                return SQLITE_OK
+            }, Unmanaged.passUnretained(reads).toOpaque())
+            defer { sqlite3_set_authorizer(handle, nil, nil) }
+
+            var statement: OpaquePointer?
+            let rc = sqlite3_prepare_v2(handle, sql, -1, &statement, nil)
+            sqlite3_finalize(statement)
+            guard rc == SQLITE_OK else { throw SQLiteError(code: rc, message: nil, handle: handle) }
+        }
+        return withExtendedLifetime(reads) { reads.tables }
+    }
+}
+
+private final class TablesRead {
+    var tables = Set<Name<Table>>()
+}
+
+extension Schema {
+
+    /// The tables holding values of `type`: its own, its relationships' and collections', and those of every type it refers to.
+    func tables(holding type: TypeDescriptor) -> Set<Name<Table>> {
+        var tables = Set<Name<Table>>()
+        var seen = Set<TypeDescriptor.ID>()
+        var queue = [type.resolvedTypeDescriptor]
+
+        while let next = queue.popLast() {
+            guard seen.insert(next.id).inserted, let table = directTable(for: next.id) else { continue }
+            tables.insert(table.tableName)
+
+            for related in multiValueTables(for: next.id) {
+                tables.insert(related.tableName)
+                for case .foreignKey("value", let target, _) in related.columns { queue.append(target) }
+            }
+        }
+        return tables
+    }
+}

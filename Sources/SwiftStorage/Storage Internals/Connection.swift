@@ -37,6 +37,12 @@ internal final class Connection: SQLExecutor {
     /// The file a store has open. It's released after `deinit` closes the handle.
     var file: OpenFile?
     
+    /// Called after each commit, with the tables it changed. It may use the connection.
+    var onCommit: ((Set<Name<Table>>) -> Void)?
+    
+    // the tables changed by the current transaction
+    private var changedTables = Set<String>()
+    
     // in the order they were registered
     private var tracers = Array<(id: StatementTracerID, trace: StatementTracer)>()
     
@@ -72,6 +78,8 @@ internal final class Connection: SQLExecutor {
         // a cleanup trigger deleting a nested value cascades into the same join table, which needs the trigger to fire again
         try execute("PRAGMA recursive_triggers = ON")
         try execute("PRAGMA journal_mode = WAL")
+        
+        startTrackingChanges()
     }
     
     deinit {
@@ -79,6 +87,7 @@ internal final class Connection: SQLExecutor {
     }
     
     func withHandle<T>(_ perform: (OpaquePointer) throws -> T) throws(SQLiteError) -> T {
+        defer { reportChanges() }
         do {
             return try perform(handle)
         } catch let err as SQLiteError {
@@ -113,6 +122,27 @@ internal final class Connection: SQLExecutor {
         }, context)
     }
     
+    private func startTrackingChanges() {
+        // unretained, as for tracing
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        // called for every row, including ones changed by triggers and foreign keys
+        sqlite3_update_hook(handle, { context, _, _, table, _ in
+            guard let context, let table else { return }
+            Unmanaged<Connection>.fromOpaque(context).takeUnretainedValue().changedTables.insert(String(cString: table))
+        }, context)
+        sqlite3_rollback_hook(handle, { context in
+            guard let context else { return }
+            Unmanaged<Connection>.fromOpaque(context).takeUnretainedValue().changedTables.removeAll()
+        }, context)
+    }
+    
+    private func reportChanges() {
+        // a rollback forgets the changes, so if there are any and the transaction is over, they were committed
+        guard changedTables.isEmpty == false, sqlite3_get_autocommit(handle) != 0 else { return }
+        let tables = Set(changedTables.map { Name<Table>($0) })
+        changedTables.removeAll()
+        onCommit?(tables)
+    }
     
 }
 
