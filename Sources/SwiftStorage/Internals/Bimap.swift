@@ -29,11 +29,23 @@ internal struct Bimap<L: Hashable, R: Hashable>: CustomStringConvertible {
     
     subscript(left: L) -> R? {
         get { leftToRight[left] }
-        set { leftToRight[left] = newValue }
+        set {
+            if let old = leftToRight.removeValue(forKey: left) { rightToLeft[old] = nil }
+            if let newValue { pair(left, newValue) }
+        }
     }
     
     subscript(right: R) -> L? {
         get { rightToLeft[right] }
-        set { rightToLeft[right] = newValue }
+        set {
+            if let old = rightToLeft.removeValue(forKey: right) { leftToRight[old] = nil }
+            if let newValue { pair(newValue, right) }
+        }
+    }
+    
+    /// Pairs the two, taking them from whatever they were paired with before.
+    private mutating func pair(_ left: L, _ right: R) {
+        if let old = leftToRight.updateValue(right, forKey: left) { rightToLeft[old] = nil }
+        if let old = rightToLeft.updateValue(left, forKey: right) { leftToRight[old] = nil }
     }
 }
