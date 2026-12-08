@@ -67,6 +67,32 @@ extension Matcher where V == String {
     public func contains(_ other: String) -> Filter<T> { Filter(.compare(.init(self), .contains, .init(other))) }
     public func hasPrefix(_ prefix: String) -> Filter<T> { Filter(.compare(.init(self), .hasPrefix, .init(prefix))) }
     public func hasSuffix(_ suffix: String) -> Filter<T> { Filter(.compare(.init(self), .hasSuffix, .init(suffix))) }
+
+    // Regexes match as they do on a String. SQLite calls back into Swift for each row it tests, so no index can help.
+
+    /// Whether the regex matches anywhere in the text, like `String.contains(_:)`.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self) { $0.name.contains(/D[aeiou]+/) }
+    /// ```
+    ///
+    /// Any closures in the regex run on the store's actor, so they mustn't depend on state that isn't safe to share.
+    /// If one throws, so does the fetch.
+    public func contains(_ regex: some RegexComponent) -> Filter<T> { matches(regex, .anywhere) }
+
+    /// Whether the text starts with a match of the regex, like `String.starts(with:)`.
+    ///
+    /// Closures in the regex are run as they are for `contains(_:)`.
+    public func starts(with regex: some RegexComponent) -> Filter<T> { matches(regex, .prefix) }
+
+    /// Whether the regex matches all of the text, as when `String.wholeMatch(of:)` isn't nil.
+    ///
+    /// Closures in the regex are run as they are for `contains(_:)`.
+    public func wholeMatch(of regex: some RegexComponent) -> Filter<T> { matches(regex, .whole) }
+
+    private func matches(_ regex: some RegexComponent, _ match: FilterRegex.Match) -> Filter<T> {
+        Filter(.matches(operand, FilterRegex(regex, match: match)))
+    }
 }
 
 extension Sequence where Element == String {

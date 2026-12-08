@@ -206,6 +206,10 @@ internal struct FilterCompiler {
             case .member(let lhs, let values):
                 return try membership(lhs, in: values)
 
+            case .matches(let value, let regex):
+                let text = try operand(value).expression
+                return .regexp(text, negated: false, regexp: bind(.regex(regex)))
+
             case .quantified(let collection, let quantifier, let inner):
                 return try quantified(collection, quantifier, inner)
         }
@@ -687,6 +691,7 @@ internal struct FilterCompiler {
             case .real(let d): return .real(d)
             case .text(let s): return .string(s)
             case .blob(let d): return .blob(d)
+            case .regex: preconditionFailure("A regex can only be bound")
         }
     }
 

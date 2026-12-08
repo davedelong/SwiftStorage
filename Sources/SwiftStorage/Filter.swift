@@ -74,6 +74,8 @@ internal indirect enum FilterNode: Sendable {
     case compare(FilterOperand, FilterOperator, FilterOperand)
     /// The operand is one of the values.
     case member(FilterOperand, Array<FilterOperand>)
+    /// The operand's text matches the regex.
+    case matches(FilterOperand, FilterRegex)
     /// Some or every element of the collection the operand names matches the node, whose paths start at the element.
     case quantified(FilterOperand, Quantifier, FilterNode)
     case and(Array<FilterNode>)

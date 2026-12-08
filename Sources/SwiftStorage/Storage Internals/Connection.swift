@@ -63,6 +63,9 @@ internal final class Connection: SQLExecutor {
         self.handle = handle
         sqlite3_extended_result_codes(handle, 1)
         
+        let registered = FilterRegex.register(on: handle)
+        guard registered == SQLITE_OK else { throw SQLiteError(code: registered, message: nil, handle: handle) }
+        
         // foreign key enforcement is off by default, per connection
         try execute("PRAGMA foreign_keys = ON")
         // a cleanup trigger deleting a nested value cascades into the same join table, which needs the trigger to fire again

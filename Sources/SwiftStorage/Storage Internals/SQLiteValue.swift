@@ -15,6 +15,8 @@ internal enum SQLiteValue: Hashable, Sendable {
     case real(Double)
     case text(String)
     case blob(Data)
+    /// Not stored: a filter's regex, only ever bound to a statement.
+    case regex(FilterRegex)
 
     /// Converts a value of one of the schema's primitive types (or an optional of one). Returns `nil` for anything else.
     init?(primitive value: Any) {
@@ -88,6 +90,8 @@ extension SQLiteValue {
                 return d.withUnsafeBytes { bytes in
                     sqlite3_bind_blob(statement, index, bytes.baseAddress, Int32(bytes.count), SQLITE_TRANSIENT)
                 }
+            case .regex(let regex):
+                return regex.bind(to: statement, at: index)
         }
     }
 
@@ -155,7 +159,7 @@ extension SQLiteValue {
                 }
             case .blob(let d):
                 if type is Data.Type { return d }
-            case .null:
+            case .null, .regex:
                 return nil
         }
 
