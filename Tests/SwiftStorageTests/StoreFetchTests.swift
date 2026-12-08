@@ -130,16 +130,15 @@ struct StoreFetchTests {
 
     @Test
     func fetchesFromAReopenedFile() async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appending(path: "store.sqlite")
+        try await withTemporaryFolder { folder in
+            let url = folder.appending(path: "store.sqlite")
 
-        let person = SavePerson(id: "ada", name: "Ada", nickname: nil)
-        try await Store(schema: try Schema(SavePerson.self), location: .file(url)).save(person)
+            let person = SavePerson(id: "ada", name: "Ada", nickname: nil)
+            try await Store(schema: try Schema(SavePerson.self), location: .file(url)).save(person)
 
-        let reopened = try Store(schema: try Schema(SavePerson.self), location: .file(url))
-        #expect(try await reopened.fetchAll(SavePerson.self) == [person])
+            let reopened = try Store(schema: try Schema(SavePerson.self), location: .file(url))
+            #expect(try await reopened.fetchAll(SavePerson.self) == [person])
+        }
     }
 
     // MARK: - Round-tripping primitives

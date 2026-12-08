@@ -35,19 +35,14 @@ extension ObservedValues {
     fileprivate var isPinned: Bool { results.rows.isPinned }
 }
 
-@MainActor
-final class LiveBatchTests {
+@Suite(.temporaryFolder) @MainActor
+struct LiveBatchTests {
 
     private let folder: URL
     private var file: URL { folder.appending(path: "store.db") }
 
     init() throws {
-        folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    }
-
-    deinit {
-        try? FileManager.default.removeItem(at: folder)
+        folder = try #require(TemporaryFolder.current)
     }
 
     private func people(_ count: Int, name: String = "old", number: Int = 0) -> Array<LivePerson> {

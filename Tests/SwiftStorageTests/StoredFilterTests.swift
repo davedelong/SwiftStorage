@@ -249,15 +249,16 @@ struct StoredFilterTests {
 
     @Test
     func anExistingStoreGetsTheIndexes() async throws {
-        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: url) }
-        do {
-            let store = try Store(schema: try Schema(StoredTeam.self), location: .file(url))
-            _ = try await store.rows("DROP INDEX I_Q_StoredTeam_bench_value")
-        }
-        for _ in 1 ... 2 {
-            let store = try Store(schema: try Schema(StoredTeam.self), location: .file(url))
-            #expect(try await store.rows("SELECT 1 FROM sqlite_schema WHERE name = 'I_Q_StoredTeam_bench_value'").count == 1)
+        try await withTemporaryFolder { folder in
+            let url = folder.appending(path: "store.sqlite")
+            do {
+                let store = try Store(schema: try Schema(StoredTeam.self), location: .file(url))
+                _ = try await store.rows("DROP INDEX I_Q_StoredTeam_bench_value")
+            }
+            for _ in 1 ... 2 {
+                let store = try Store(schema: try Schema(StoredTeam.self), location: .file(url))
+                #expect(try await store.rows("SELECT 1 FROM sqlite_schema WHERE name = 'I_Q_StoredTeam_bench_value'").count == 1)
+            }
         }
     }
 }

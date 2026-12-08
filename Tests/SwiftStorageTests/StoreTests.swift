@@ -152,11 +152,19 @@ struct StoreTests {
     @Test
     func replacedFileCanBeOpened() throws {
         try withTemporaryDatabase { url in
-            let store = try Store(schema: try Schema(SchemaPerson.self), location: .file(url))
-            for suffix in ["", "-wal", "-shm"] {
-                try? FileManager.default.removeItem(at: URL(filePath: url.path(percentEncoded: false) + suffix))
-            }
-            #expect(try isAlreadyOpen(url) == false)
+            // SQLite complains if the file itself is moved or deleted, so this changes what its path leads to
+            let manager = FileManager.default
+            let directory = url.deletingLastPathComponent()
+            let link = directory.appending(path: "link")
+            let (old, new) = (directory.appending(path: "old"), directory.appending(path: "new"))
+            for folder in [old, new] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+
+            try manager.createSymbolicLink(at: link, withDestinationURL: old)
+            let store = try Store(schema: try Schema(SchemaPerson.self), location: .file(link.appending(path: "store.sqlite")))
+            try manager.removeItem(at: link)
+            try manager.createSymbolicLink(at: link, withDestinationURL: new)
+            #expect(try isAlreadyOpen(link.appending(path: "store.sqlite")) == false)
+            #expect(try isAlreadyOpen(old.appending(path: "store.sqlite")))
             withExtendedLifetime(store) { }
         }
     }
@@ -310,9 +318,6 @@ struct StoreTests {
     }
 
     private func withTemporaryDatabase(_ body: (URL) async throws -> Void) async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try await body(directory.appending(path: "store.sqlite"))
+        try await withTemporaryFolder { try await body($0.appending(path: "store.sqlite")) }
     }
 }
