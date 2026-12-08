@@ -38,8 +38,8 @@ public enum TableIncompatibility: Equatable, Sendable, CustomStringConvertible {
                 return "missing column '\(name.value)'"
             case .cannotAlterPrimaryKey:
                 return "The primary key of a table cannot be altered"
-            case .cannotAddRequiredColumn(let name):
-                return "Adding column '\(name)' requires it be nullable or provide a default value"
+            case .cannotAddRequiredColumn(let col):
+                return "Adding column '\(col.name.value)' requires it be nullable or provide a default value"
             case .invalidColumnType(let name, oldType: let old, newType: let new):
                 return "Cannot change type of column '\(name.value)' from \(old?.sqlDescription ?? "none") to \(new?.sqlDescription ?? "none")"
             case .cannotAlterColumnNullability(let col):
