@@ -7,7 +7,7 @@
 
 import Foundation
 
-public struct Schema {
+public struct Schema: Sendable {
     
     internal let types: Array<TypeDescriptor>
     

@@ -1,0 +1,516 @@
+//
+//  LiveQueryTests.swift
+//  ORM
+//
+//  Created by Dave DeLong on 12/8/26.
+//
+
+import Foundation
+import Observation
+import Synchronization
+import Testing
+@testable import SwiftStorage
+
+struct LivePerson: Identifiable, Equatable {
+    var id: Int
+    var name: String
+    var isActive = true
+    var number = 0
+}
+struct LiveBook: Identifiable {
+    var id: Int
+    var author: LivePerson
+    var tags = Array<String>()
+}
+struct LiveOther: Identifiable { var id: Int }
+
+struct LiveUnsendable: Identifiable { var id: Int }
+@available(*, unavailable) extension LiveUnsendable: Sendable { }
+
+/// Waits for something that's about to happen.
+func until(isolation: isolated (any Actor)? = #isolation, _ comment: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation,
+           _ condition: () async throws -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while try await condition() == false {
+        guard ContinuousClock.now < deadline else {
+            Issue.record(comment ?? "It never happened", sourceLocation: sourceLocation)
+            throw CancellationError()
+        }
+        try await Task.sleep(for: .milliseconds(1))
+    }
+}
+
+/// Calls for each time something `body` reads is about to change.
+final class ChangeCounter: Sendable {
+    private let total = Mutex(0)
+    var count: Int { total.withLock { $0 } }
+
+    func track(_ body: () -> Void) {
+        withObservationTracking(body) { [self] in total.withLock { $0 += 1 } }
+    }
+}
+
+extension Store {
+    /// How many live queries are up to date, and waiting for a change.
+    var waiterCount: Int { changes.waiterCount }
+
+    /// Waits for this many live queries to be up to date.
+    nonisolated func settle(_ queries: Int = 1, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        try await until("The queries never settled", sourceLocation: sourceLocation) { await waiterCount == queries }
+    }
+
+    /// Whether saving `value` makes a waiting query run again.
+    func wakesQueries<T>(saving value: T) throws -> Bool {
+        let before = waiterCount
+        try save(value)
+        return waiterCount != before
+    }
+}
+
+@MainActor
+struct LiveQueryTests {
+
+    private let ann = LivePerson(id: 1, name: "Ann")
+    private let bob = LivePerson(id: 2, name: "Bob", isActive: false)
+    private let cat = LivePerson(id: 3, name: "Cat")
+
+    private func store() async throws -> Store {
+        let store = try Store(storing: LiveBook.self, LiveOther.self)
+        try await store.save(cat, ann, bob)
+        return store
+    }
+
+    // MARK: - First results
+
+    @Test
+    func resultsArriveLater() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        #expect(people.isLoaded == false)
+        #expect(people.values.isEmpty)
+        #expect(people.values.isCurrent)
+        #expect(people.error == nil)
+
+        try await store.settle()
+        #expect(people.isLoaded)
+        #expect(people.values.map(\.name) == ["Ann", "Bob", "Cat"])
+        #expect(people.error == nil)
+    }
+
+    @Test
+    func emptyResults() async throws {
+        let store = try await store()
+        let others = store.observeAll(LiveOther.self)
+        try await store.settle()
+        #expect(others.isLoaded)
+        #expect(others.values.isEmpty)
+    }
+
+    @Test
+    func argumentsAreTheSameAsFetching() async throws {
+        let store = try await store()
+        let all = store.observeAll(LivePerson.self, sort: { $0.name.descending() }, limit: 1, offset: 1)
+        let trailing: LiveQuery<LivePerson> = store.observeAll { $0.name.descending() }
+        let filtered = store.observe(LivePerson.self, sort: { $0.name.descending() }, limit: 1) { $0.name < "C" }
+        let bool = store.observe(LivePerson.self) { $0.isActive }
+        let matching = store.observe(matching: Filter<LivePerson> { $0.id > 1 }, sort: Sort.sorts { [$0.id.descending()] }, offset: 1)
+
+        try await store.settle(5)
+        #expect(all.values.map(\.id) == [2])
+        #expect(trailing.values.map(\.id) == [3, 2, 1])
+        #expect(filtered.values.map(\.id) == [2])
+        #expect(bool.values.map(\.id) == [1, 3])
+        #expect(matching.values.map(\.id) == [2])
+    }
+
+    // MARK: - Updates
+
+    @Test
+    func updatesAfterSavesAndDeletes() async throws {
+        let store = try await store()
+        let people = store.observe(LivePerson.self, sort: { $0.name.ascending() }) { $0.isActive }
+        try await store.settle()
+        #expect(people.values.map(\.name) == ["Ann", "Cat"])
+
+        try await store.save(LivePerson(id: 4, name: "Abe"))
+        try await store.settle()
+        #expect(people.values.map(\.name) == ["Abe", "Ann", "Cat"])
+
+        try await store.save(LivePerson(id: 1, name: "Dee"), LivePerson(id: 3, name: "Cat", isActive: false))
+        try await store.settle()
+        #expect(people.values.map(\.name) == ["Abe", "Dee"])
+
+        try await store.delete(LivePerson(id: 4, name: "Abe"))
+        try await store.settle()
+        #expect(people.values.map(\.name) == ["Dee"])
+
+        try await store.deleteAll(LivePerson.self)
+        try await store.settle()
+        #expect(people.values.isEmpty)
+    }
+
+    @Test
+    func updatesWhenAReferencedValueChanges() async throws {
+        let store = try await store()
+        try await store.save(LiveBook(id: 1, author: ann))
+        let books = store.observeAll(LiveBook.self)
+        let byAnn = store.observe(LiveBook.self) { $0.author.name == "Ann" }
+        try await store.settle(2)
+        #expect(books.values.first?.author.name == "Ann")
+        #expect(byAnn.values.count == 1)
+
+        try await store.save(LivePerson(id: 1, name: "Anne"))
+        try await store.settle(2)
+        #expect(books.values.first?.author.name == "Anne")
+        #expect(byAnn.values.isEmpty)
+    }
+
+    @Test
+    func updatesWhenSomethingOnlyTheFilterReadsChanges() async throws {
+        let store = try await store()
+        let matches = store.observe(LivePerson.self) { person in Stored(LiveOther.self).contains { $0.id == person.id } }
+        try await store.settle()
+        #expect(matches.values.isEmpty)
+
+        try await store.save(LiveOther(id: 2))
+        try await store.settle()
+        #expect(matches.values.map(\.name) == ["Bob"])
+    }
+
+    @Test
+    func unrelatedChangesDoNotRunItAgain() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        try await store.settle()
+        #expect(try await store.wakesQueries(saving: LiveOther(id: 1)) == false)
+        #expect(try await store.wakesQueries(saving: ann))
+        try await store.settle()
+        // saving a book saves its author
+        #expect(try await store.wakesQueries(saving: LiveBook(id: 1, author: ann)))
+        #expect(people.values.isCurrent)
+    }
+
+    @Test
+    func failedSavesDoNotRunItAgain() async throws {
+        struct Unstored { var x = 1 }
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        try await store.settle()
+        await #expect(throws: StoreError.self) { try await store.save(LivePerson(id: 9, name: "Zed"), Unstored()) }
+        #expect(await store.waiterCount == 1)
+        #expect(people.values.count == 3)
+    }
+
+    @Test
+    func changesWhileItsActorIsBusyBecomeOneUpdate() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        try await store.settle()
+
+        let runs = Mutex(0)
+        let tracer = await store.register { sql in
+            if sql.hasPrefix("BEGIN DEFERRED") { runs.withLock { $0 += 1 } }
+        }
+        // keeps the main actor busy until everything's saved
+        let saved = DispatchSemaphore(value: 0)
+        Task.detached {
+            for id in 10 ..< 60 { try? await store.save(LivePerson(id: id, name: "\(id)")) }
+            saved.signal()
+        }
+        waitSynchronously(saved)
+        try await store.settle()
+        await store.unregister(tracer)
+
+        #expect(people.values.count == 53)
+        // one that started during the saves, and one after it was delivered
+        #expect(runs.withLock { $0 } <= 2)
+    }
+
+    private func waitSynchronously(_ semaphore: DispatchSemaphore) {
+        semaphore.wait()
+    }
+
+    @Test
+    func manyQueries() async throws {
+        let store = try await store()
+        let queries = (1 ... 20).map { limit in store.observeAll(LivePerson.self, limit: limit) }
+        try await store.settle(20)
+        for id in 4 ... 25 { try await store.save(LivePerson(id: id, name: "\(id)")) }
+        try await store.settle(20)
+        #expect(queries.map(\.values.count) == Array(1 ... 20))
+    }
+
+    // MARK: - Observation
+
+    @Test
+    func changesAreObservable() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        let values = ChangeCounter(), isLoaded = ChangeCounter(), error = ChangeCounter()
+        values.track { _ = people.values }
+        isLoaded.track { _ = people.isLoaded }
+        error.track { _ = people.error }
+        try await store.settle()
+        #expect(values.count == 1)
+        #expect(isLoaded.count == 1)
+        #expect(error.count == 0)
+
+        values.track { _ = people.values }
+        isLoaded.track { _ = people.isLoaded }
+        try await store.save(LivePerson(id: 4, name: "Dee"))
+        try await store.settle()
+        #expect(values.count == 2)
+        #expect(isLoaded.count == 1)
+        #expect(error.count == 0)
+    }
+
+    // MARK: - Values
+
+    @Test
+    func valuesAreACollection() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        try await store.settle()
+        let values = people.values
+
+        #expect(values.count == 3)
+        #expect(values.indices == 0 ..< 3)
+        #expect(values[1] == bob)
+        #expect(values.first == ann)
+        #expect(values.last == cat)
+        #expect(Array(values) == [ann, bob, cat])
+        #expect(values.reversed().map(\.id) == [3, 2, 1])
+        #expect(Array(values[1...]) == [bob, cat])
+        #expect(values.filter(\.isActive) == [ann, cat])
+        #expect(values.firstIndex(of: cat) == 2)
+        var ids = Array<Int>()
+        for person in values { ids.append(person.id) }
+        #expect(ids == [1, 2, 3])
+    }
+
+    @Test
+    func valuesNeverChange() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        try await store.settle()
+        let old = people.values
+
+        try await store.deleteAll(LivePerson.self)
+        try await store.settle()
+        #expect(people.values.isEmpty)
+        #expect(Array(old) == [ann, bob, cat])
+    }
+
+    @Test
+    func unreadableValuesThrowInternally() async throws {
+        let store = try await store()
+        try await store.save(LiveBook(id: 1, author: ann))
+        try await store.rows("DELETE FROM Q_LiveBook_author")
+        let books = store.observeAll(LiveBook.self)
+        try await store.settle()
+        #expect(books.values.count == 1)
+        #expect(throws: StoreError.self) { try books.values.results.value(at: 0) }
+    }
+
+    // MARK: - isCurrent
+
+    @Test
+    func replacedValuesAreNotCurrent() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        let empty = people.values
+        try await store.settle()
+        #expect(empty.isCurrent == false)
+
+        let old = people.values
+        let copy = old
+        #expect(old.isCurrent)
+        let changes = ChangeCounter()
+        changes.track { _ = old.isCurrent }
+
+        try await store.save(LivePerson(id: 4, name: "Dee"))
+        try await store.settle()
+        #expect(old.isCurrent == false)
+        #expect(copy.isCurrent == false)
+        #expect(people.values.isCurrent)
+        #expect(changes.count == 1)
+    }
+
+    @Test
+    func valuesAreNotCurrentOnceTheirQueryIsGone() async throws {
+        let store = try await store()
+        var people: LiveQuery<LivePerson>? = store.observeAll(LivePerson.self)
+        try await store.settle()
+        let values = try #require(people?.values)
+        let changes = ChangeCounter()
+        changes.track { _ = values.isCurrent }
+        #expect(values.isCurrent)
+
+        people = nil
+        #expect(values.isCurrent == false)
+        #expect(changes.count == 1)
+        #expect(Array(values) == [ann, bob, cat])
+    }
+
+    // MARK: - Errors
+
+    @Test
+    func typesOutsideTheSchema() async throws {
+        struct Unstored { var x = 1 }
+        let store = try await store()
+        let query = store.observeAll(Unstored.self)
+        try await until { query.error != nil }
+        guard case .typeNotPartOfSchema = query.error else { Issue.record("Wrong error: \(String(describing: query.error))"); return }
+        #expect(query.isLoaded == false)
+        #expect(query.values.isEmpty)
+        #expect(query.values.isCurrent)
+    }
+
+    @Test
+    func invalidFilters() async throws {
+        let store = try await store()
+        let query = store.observe(LivePerson.self) { _ in .sql("nonsense = 1") }
+        let changes = ChangeCounter()
+        changes.track { _ = query.error }
+        try await until { query.error != nil }
+        #expect(changes.count == 1)
+        // there's no point in trying again
+        #expect(await store.waiterCount == 0)
+    }
+
+    @Test
+    func valuesStayAfterAnError() async throws {
+        let store = try await store()
+        let people = store.observe(LivePerson.self) { _ in .sql("abs(number) >= 0") }
+        try await store.settle()
+        #expect(people.values.count == 3)
+
+        // which has no absolute value
+        try await store.save(LivePerson(id: 4, name: "Dee", number: .min))
+        try await store.settle()
+        guard case .sqlite = people.error else { Issue.record("Wrong error: \(String(describing: people.error))"); return }
+        #expect(people.values.count == 3)
+        #expect(people.values.isCurrent)
+        #expect(people.isLoaded)
+
+        try await store.save(LivePerson(id: 4, name: "Dee", number: 4))
+        try await store.settle()
+        #expect(people.error == nil)
+        #expect(people.values.count == 4)
+    }
+
+    @Test
+    func errorsBeforeTheFirstResults() async throws {
+        let store = try await store()
+        try await store.save(LivePerson(id: 4, name: "Dee", number: .min))
+        let people = store.observe(LivePerson.self) { _ in .sql("abs(number) >= 0") }
+        try await store.settle()
+        #expect(people.error != nil)
+        #expect(people.isLoaded == false)
+
+        try await store.delete(LivePerson(id: 4, name: "Dee"))
+        try await store.settle()
+        #expect(people.error == nil)
+        #expect(people.isLoaded)
+        #expect(people.values.count == 3)
+    }
+
+    // MARK: - Lifetime
+
+    @Test
+    func stopsWhenDeallocated() async throws {
+        let store = try await store()
+        var people: LiveQuery<LivePerson>? = store.observeAll(LivePerson.self)
+        weak let weakPeople = people
+        try await store.settle()
+
+        people = nil
+        #expect(weakPeople == nil)
+        try await store.settle(0)
+    }
+
+    @Test
+    func canBeDeallocatedBeforeItLoads() async throws {
+        let store = try await store()
+        for _ in 0 ..< 100 { _ = store.observeAll(LivePerson.self) }
+        try await store.settle(0)
+        try await store.save(ann)
+        #expect(await store.waiterCount == 0)
+    }
+
+    @Test
+    func keepsItsStoreUntilDeallocated() async throws {
+        var store: Store? = try await store()
+        weak let weakStore = store
+        var people: LiveQuery<LivePerson>? = store?.observeAll(LivePerson.self)
+        try await store?.settle()
+        store = nil
+        #expect(weakStore != nil)
+        #expect(people?.values.count == 3)
+
+        people = nil
+        try await until { weakStore == nil }
+    }
+
+    // MARK: - Other actors
+
+    private actor Owner {
+        private var people: LiveQuery<LivePerson>?
+        private var unsendable: LiveQuery<LiveUnsendable>?
+
+        func start(_ store: Store) {
+            people = store.observeAll(LivePerson.self)
+            unsendable = store.observeAll(LiveUnsendable.self)
+        }
+
+        var names: Array<String> { people?.values.map(\.name) ?? [] }
+        var unsendableIDs: Array<Int> { unsendable?.values.map(\.id) ?? [] }
+    }
+
+    @Test
+    func otherActorsAndUnsendableTypes() async throws {
+        let store = try Store(storing: LivePerson.self, LiveUnsendable.self)
+        try await store.save(ann)
+        let owner = Owner()
+        await owner.start(store)
+        try await store.settle(2)
+        #expect(await owner.names == ["Ann"])
+        #expect(await owner.unsendableIDs == [])
+
+        try await store.save(LiveUnsendable(id: 5))
+        try await store.save(bob)
+        try await store.settle(2)
+        #expect(await owner.names == ["Ann", "Bob"])
+        #expect(await owner.unsendableIDs == [5])
+    }
+
+    @Test
+    func doesNotKeepItsActorAlive() async throws {
+        let store = try Store(storing: LivePerson.self, LiveUnsendable.self)
+        var owner: Owner? = Owner()
+        await owner?.start(store)
+        weak let weakOwner = owner
+        try await store.settle(2)
+        owner = nil
+        try await until { weakOwner == nil }
+        try await store.settle(0)
+    }
+
+    // MARK: - Waiting
+
+    @Test
+    func waitingForAChangeThatAlreadyHappened() async throws {
+        let store = try await store()
+        // returns right away
+        await store.waitForChange(to: ["Q_LivePerson"], after: 0)
+        await Task { await store.waitForChange(to: ["Q_LiveOther"], after: 0) }.cancelAndWait()
+        #expect(await store.waiterCount == 0)
+    }
+}
+
+extension Task where Failure == Never {
+    fileprivate func cancelAndWait() async {
+        cancel()
+        _ = await value
+    }
+}

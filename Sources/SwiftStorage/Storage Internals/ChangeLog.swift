@@ -5,6 +5,7 @@
 //  Created by Dave DeLong on 12/8/26.
 //
 
+import Foundation
 import SQLite3
 import SQLiteSyntax
 
@@ -16,10 +17,30 @@ internal final class ChangeLog {
 
     private var versions = Dictionary<Name<Table>, Int>()
 
+    private struct Waiter {
+        let tables: Set<Name<Table>>
+        let continuation: CheckedContinuation<Void, Never>
+    }
+    private var waiters = Dictionary<UUID, Waiter>()
+
+    /// How many tasks are waiting for a change.
+    var waiterCount: Int { waiters.count }
+
     /// Records a commit that changed `tables`.
     func record(_ tables: Set<Name<Table>>) {
         version += 1
         for table in tables { versions[table] = version }
+        for (id, waiter) in waiters where waiter.tables.isDisjoint(with: tables) == false { stopWaiting(id) }
+    }
+
+    /// Resumes `continuation` after the next commit that changes any of `tables`, or when told to stop waiting.
+    func wait(_ id: UUID, for tables: Set<Name<Table>>, _ continuation: CheckedContinuation<Void, Never>) {
+        waiters[id] = Waiter(tables: tables, continuation: continuation)
+    }
+
+    /// Does nothing if it's already stopped.
+    func stopWaiting(_ id: UUID) {
+        waiters.removeValue(forKey: id)?.continuation.resume()
     }
 
     /// The version of the last commit that changed any of `tables`; 0 if none has.
