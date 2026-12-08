@@ -50,8 +50,42 @@ extension Store {
         try await deleteValues(matching: filter)
     }
 
-    // T isn't constrained, though only Identifiable types get here: the conformance might be isolated to the caller's actor,
-    // which would keep it from being used on this one
+    /// Deletes every stored value of `type`, whether or not it's `Identifiable`. Returns how many there were.
+    ///
+    /// ```swift
+    /// try await store.deleteAll(LogEntry.self)
+    /// ```
+    ///
+    /// As with `delete(_:)`, collections and optional relationships that held a deleted value simply lose it, and deleting one that
+    /// another stored value requires throws, with nothing deleted.
+    @discardableResult
+    public func deleteAll<T>(_ type: T.Type) throws(StoreError) -> Int {
+        try deleteValues(matching: Filter<T>(and: []))
+    }
+
+    /// Deletes every stored value of `type` that `filter` matches, whether or not it's `Identifiable`. Returns how many there were.
+    ///
+    /// ```swift
+    /// try await store.deleteAll(LogEntry.self) { $0.date < cutoff }
+    /// try await store.deleteAll(LogEntry.self) { $0 == entry }
+    /// ```
+    @discardableResult
+    nonisolated(nonsending) public func deleteAll<T>(_ type: T.Type, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
+        let built = Filter(filter)
+        return try await deleteValues(matching: built)
+    }
+    @discardableResult
+    nonisolated(nonsending) public func deleteAll<T>(_ type: T.Type, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Int {
+        let built = Filter<T> { Filter(filter($0)) }
+        return try await deleteValues(matching: built)
+    }
+    @discardableResult
+    public func deleteAll<T>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> Int {
+        try deleteValues(matching: filter)
+    }
+
+    // T isn't constrained, even for `delete`: an Identifiable conformance might be isolated to the caller's actor, which would
+    // keep it from being used on this one
     private func deleteValues<T>(matching filter: Filter<T>) throws(StoreError) -> Int {
         guard let table = schema.directTable(for: TypeDescriptor.for(T.self).id) else { throw .typeNotPartOfSchema(T.self) }
         let select = try idSelect(filter)
