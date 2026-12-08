@@ -9,7 +9,6 @@ import Foundation
 import Testing
 @testable import SwiftStorage
 import SQLiteSyntax
-import SQLite3
 
 // Declared at file scope so their table names are stable (see RelationshipTableTests).
 
@@ -838,6 +837,31 @@ struct StoreSaveTests {
         #expect(try await store.rows("SELECT id FROM Q_SaveNote WHERE text = 'next'") == [[.integer(42)]])
     }
 
+    // MARK: - Tracing
+
+    @Test
+    func tracingEndsWithItsBody() throws {
+        struct Failure: Error { }
+        let connection = try Connection(location: .memory)
+        var statements = Array<String>()
+
+        try connection.query("SELECT 1")
+        let rows = try connection.tracing({ statements.append($0) }) { try connection.query("SELECT ?1", [.integer(2)]) }
+        #expect(rows == [[.integer(2)]])
+        try connection.query("SELECT 3")
+        #expect(statements == ["SELECT ?1"])
+
+        // the body's own error comes out, and the trace still ends
+        #expect(throws: Failure.self) {
+            try connection.tracing({ statements.append($0) }) {
+                try connection.query("SELECT 4")
+                throw Failure()
+            }
+        }
+        try connection.query("SELECT 5")
+        #expect(statements == ["SELECT ?1", "SELECT 4"])
+    }
+
     // MARK: - Helpers
 
     /// Saves `values` through a `ValueInserter`, returning the SQL of every statement it ran, in order.
@@ -850,25 +874,16 @@ struct StoreSaveTests {
         }()
         let executor = LimitedExecutor(base: connection, maximumParameterCount: parameterLimit ?? connection.maximumParameterCount)
 
-        final class Log { var statements = Array<String>() }
-        let log = Log()
-        let context = Unmanaged.passUnretained(log).toOpaque()
-        try connection.withHandle { handle in
-            sqlite3_trace_v2(handle, UInt32(SQLITE_TRACE_STMT), { _, context, _, sql in
-                let log = Unmanaged<Log>.fromOpaque(context!).takeUnretainedValue()
-                log.statements.append(String(cString: sql!.assumingMemoryBound(to: CChar.self)))
-                return 0
-            }, context)
-        }
-        defer { _ = try? connection.withHandle { sqlite3_trace_v2($0, 0, nil, nil) } }
-
-        try executor.transaction { executor in
-            var inserter = ValueInserter(schema: schema, executor: executor)
-            for value in values {
-                try inserter.add(value, as: TypeDescriptor.for(type(of: value)))
+        var statements = Array<String>()
+        try connection.tracing({ statements.append($0) }) {
+            try executor.transaction { executor in
+                var inserter = ValueInserter(schema: schema, executor: executor)
+                for value in values {
+                    try inserter.add(value, as: TypeDescriptor.for(type(of: value)))
+                }
+                try inserter.write()
             }
-            try inserter.write()
         }
-        return (withExtendedLifetime(log) { log.statements }, connection)
+        return (statements, connection)
     }
 }
