@@ -527,8 +527,10 @@ internal struct FilterCompiler {
                 let f = try self.operand(fallback)
                 return ResolvedOperand(expression: function("coalesce", v.expression, f.expression), canBeNull: v.canBeNull && f.canBeNull)
             case .call(let swift, let arguments):
+                let function = bind(.function(swift))
                 let resolved = try arguments.map { argument throws(StoreError) in try self.operand(argument) }
-                return ResolvedOperand(expression: call(swift, resolved.map(\.expression)), canBeNull: resolved.contains(where: \.canBeNull))
+                return ResolvedOperand(expression: .function(Name(FilterFunction.sqlName), .arguments(expressions: List([function] + resolved.map(\.expression))), nil, nil),
+                                       canBeNull: resolved.contains(where: \.canBeNull))
             case .sqlFunction(let name, let arguments):
                 let resolved = try arguments.map { argument throws(StoreError) in try self.operand(argument) }
                 return ResolvedOperand(expression: .function(Name(name), .arguments(expressions: List(resolved.map(\.expression))), nil, nil),
@@ -704,10 +706,6 @@ internal struct FilterCompiler {
             case .blob(let d): return .blob(d)
             case .regex, .function: preconditionFailure("A filter's functions can only be bound")
         }
-    }
-
-    private mutating func call(_ swift: FilterFunction, _ arguments: Array<Expression>) -> Expression {
-        .function(Name(FilterFunction.sqlName), .arguments(expressions: List([bind(.function(swift))] + arguments)), nil, nil)
     }
 
     private func function(_ name: String, _ arguments: Expression...) -> Expression {
