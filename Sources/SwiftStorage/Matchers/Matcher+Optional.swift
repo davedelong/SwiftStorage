@@ -27,4 +27,18 @@ extension Matcher {
         Matcher<T, W>(operand: .coalesce(lhs.operand, FilterOperand(rhs)))
     }
 
+    /// The property's value, or another property's where it's nil.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self) { ($0.nickname ?? $0.name).hasPrefix("A") }
+    /// ```
+    public static func ?? <W>(lhs: Self, rhs: Matcher<T, W>) -> Matcher<T, W> where V == W? {
+        Matcher<T, W>(operand: .coalesce(lhs.operand, rhs.operand))
+    }
+
+    /// The property's value, or another optional property's where it's nil; nil when both are.
+    public static func ?? <W>(lhs: Self, rhs: Self) -> Self where V == W? {
+        Matcher(operand: .coalesce(lhs.operand, rhs.operand))
+    }
+
 }
