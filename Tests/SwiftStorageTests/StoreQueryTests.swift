@@ -24,6 +24,13 @@ struct QueryCar: Identifiable, Equatable {
     var wheels = 4
 }
 
+/// Its id can only be read on the main actor, as in a module whose code is on the main actor by default.
+struct QueryNote: @MainActor Identifiable, Equatable {
+    @MainActor var id: Int { number }
+    var number: Int
+    var text: String
+}
+
 /// Counting, finding one, and deleting what a filter matches.
 struct StoreQueryTests {
 
@@ -260,6 +267,17 @@ struct StoreQueryTests {
     @Test
     func closuresCanUseMainActorState() async throws {
         #expect(try await Model().count(try await Fix.store()) == [1, 1, 1, 1])
+    }
+
+    @MainActor
+    @Test
+    func conformancesCanBeIsolatedToTheMainActor() async throws {
+        let store = try Store(schema: try Schema(QueryNote.self))
+        try await store.save(QueryNote(number: 1, text: "a"), QueryNote(number: 2, text: "b"), QueryNote(number: 3, text: "c"))
+        let note = Matcher<QueryNote, QueryNote>()
+        #expect(try await store.delete(QueryNote.self) { $0.text == "a" } == 1)
+        #expect(try await store.delete(matching: note.text == "b") == 1)
+        #expect(try await store.fetchAll(QueryNote.self).map(\.text) == ["c"])
     }
 }
 

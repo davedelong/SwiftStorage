@@ -330,16 +330,22 @@ public actor Store {
     @discardableResult
     nonisolated(nonsending) public func delete<T: Identifiable>(_ type: T.Type, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
         let built = Filter(filter)
-        return try await delete(type, matching: built)
+        return try await deleteValues(matching: built)
     }
     @discardableResult
     nonisolated(nonsending) public func delete<T: Identifiable>(_ type: T.Type, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Int {
         let built = Filter<T> { Filter(filter($0)) }
-        return try await delete(type, matching: built)
+        return try await deleteValues(matching: built)
     }
     @discardableResult
-    public func delete<T: Identifiable>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> Int {
-        guard let table = schema.directTable(for: TypeDescriptor.for(type).id) else { throw .typeNotPartOfSchema(type) }
+    nonisolated(nonsending) public func delete<T: Identifiable>(_ type: T.Type = T.self, matching filter: Filter<T>) async throws(StoreError) -> Int {
+        try await deleteValues(matching: filter)
+    }
+
+    // T isn't constrained, though only Identifiable types get here: the conformance might be isolated to the caller's actor,
+    // which would keep it from being used on this one
+    private func deleteValues<T>(matching filter: Filter<T>) throws(StoreError) -> Int {
+        guard let table = schema.directTable(for: TypeDescriptor.for(T.self).id) else { throw .typeNotPartOfSchema(T.self) }
         let select = try idSelect(filter)
 
         do {
