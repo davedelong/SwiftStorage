@@ -9,30 +9,11 @@ import Foundation
 import SQLite3
 import SQLiteSyntax
 
-/// An error reported by SQLite.
-public struct SQLiteError: Error, CustomStringConvertible {
-    /// The SQLite result code, e.g. `SQLITE_CANTOPEN`.
-    public let code: Int32
-    public let message: String
-
-    public var description: String { "SQLite error \(code): \(message)" }
-    
-    internal init(code: Int32?, message: String?, handle: OpaquePointer?) {
-        let resolvedCode = code ?? handle.map { sqlite3_errcode($0) } ?? SQLITE_ERROR
-        let resolvedMsg = message ?? handle.map { String(cString: sqlite3_errmsg($0)) } ?? String(cString: sqlite3_errstr(resolvedCode))
-        
-        self.code = resolvedCode
-        self.message = resolvedMsg
-    }
-}
-
 /// Called with the SQL of each statement as it starts, with its parameters left as `?`. It mustn't use the connection.
 typealias StatementTracer = (String) -> Void
 
 /// A registered `StatementTracer`.
-struct StatementTracerID: Hashable, Sendable {
-    fileprivate let rawValue: Int
-}
+typealias StatementTracerID = UUID
 
 protocol SQLExecutor {
     var maximumParameterCount: Int { get }
@@ -55,7 +36,6 @@ internal final class Connection: SQLExecutor {
     
     // in the order they were registered
     private var tracers = Array<(id: StatementTracerID, trace: StatementTracer)>()
-    private var tracerCount = 0
     
     init(location: Store.Location) throws(SQLiteError) {
         let path: String
@@ -106,8 +86,7 @@ internal final class Connection: SQLExecutor {
     }
     
     func register(_ tracer: @escaping StatementTracer) -> StatementTracerID {
-        tracerCount += 1
-        let id = StatementTracerID(rawValue: tracerCount)
+        let id = UUID()
         tracers.append((id, tracer))
         if tracers.count == 1 { startTracing() }
         return id
