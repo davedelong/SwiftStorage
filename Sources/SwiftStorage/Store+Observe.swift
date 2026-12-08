@@ -67,10 +67,16 @@ extension Store {
         }
 
         while Task.isCancelled == false {
-            let (result, version) = await results(of: query)
-            guard await subscriber.deliver(result) else { return }
+            guard let version = await update(subscriber, from: query) else { return }
             await waitForChange(to: query.tables, after: version)
         }
+    }
+
+    /// Returns the version of the store that the results are from, or nil if they're not wanted.
+    // separate from `run`, so that it doesn't hold onto the results while it waits
+    private nonisolated func update<T>(_ subscriber: LiveSubscriber<T>, from query: PreparedLiveQuery) async -> Int? {
+        let (result, version) = await results(of: query)
+        return await subscriber.deliver(result) ? version : nil
     }
 
     private func prepare<T>(_ request: LiveRequest<T>) throws(StoreError) -> PreparedLiveQuery {
@@ -87,15 +93,36 @@ extension Store {
     /// The query's results, and the version of the store they're from.
     private func results(of query: PreparedLiveQuery) -> (Result<LiveRows, StoreError>, version: Int) {
         do {
-            let rows = try connection.transaction(deferred: true) { executor in
-                let ids = try executor.query(query.sql, query.bindings).compactMap(\.first)
-                var fetcher = ValueFetcher(schema: schema, executor: executor)
-                try fetcher.load(query.type, ids: ids)
-                return LiveRows(schema: schema, ids: ids, rows: fetcher.rows)
-            }
-            return (.success(rows), changes.version)
+            return (.success(try rows(of: query)), changes.version)
         } catch {
             return (.failure(StoreError(error)), changes.version)
+        }
+    }
+
+    private func rows(of query: PreparedLiveQuery) throws -> LiveRows {
+        if snapshots.areSupported {
+            if let rows = try rows(of: query, usingSnapshot: true) { return rows }
+            try? snapshots.prepareToPin()
+            if let rows = try rows(of: query, usingSnapshot: true) { return rows }
+        }
+        return try rows(of: query, usingSnapshot: false)!
+    }
+
+    /// `nil` if it needs a snapshot and can't get one.
+    private func rows(of query: PreparedLiveQuery, usingSnapshot: Bool) throws -> LiveRows? {
+        try connection.transaction(deferred: true) { executor in
+            let ids = try executor.query(query.sql, query.bindings).compactMap(\.first)
+
+            if usingSnapshot == false || ids.count <= liveBatchSize {
+                var fetcher = ValueFetcher(schema: schema, executor: executor)
+                try fetcher.load(query.type, ids: ids)
+                return LiveRows(query.type, schema: schema, ids: ids, rows: fetcher.rows)
+            }
+
+            guard let snapshot = try? snapshots.pin(executor) else { return nil }
+            let rows = LiveRows(query.type, schema: schema, ids: ids, batchSize: liveBatchSize, source: snapshot.pin, delay: oldResultsDelay)
+            snapshots.track(rows, tables: query.tables, from: snapshot)
+            return rows
         }
     }
 

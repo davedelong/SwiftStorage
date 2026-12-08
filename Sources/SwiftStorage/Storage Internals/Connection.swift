@@ -46,7 +46,8 @@ internal final class Connection: SQLExecutor {
     // in the order they were registered
     private var tracers = Array<(id: StatementTracerID, trace: StatementTracer)>()
     
-    init(location: Store.Location) throws(SQLiteError) {
+    /// A `readOnly` connection can only open a file that a store already has open.
+    init(location: Store.Location, readOnly: Bool = false) throws(SQLiteError) {
         let path: String
         switch location {
             case .memory: path = ":memory:"
@@ -54,7 +55,7 @@ internal final class Connection: SQLExecutor {
         }
         
         var handle: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX
+        let flags = (readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE) | SQLITE_OPEN_NOMUTEX
         let rc = sqlite3_open_v2(path, &handle, flags, nil)
         
         guard rc == SQLITE_OK, let handle else {
@@ -67,6 +68,14 @@ internal final class Connection: SQLExecutor {
         self.maximumParameterCount = Int(sqlite3_limit(handle, SQLITE_LIMIT_VARIABLE_NUMBER, -1))
         self.handle = handle
         sqlite3_extended_result_codes(handle, 1)
+        
+        if readOnly {
+            // a checkpoint can briefly get in the way of opening a snapshot
+            sqlite3_busy_timeout(handle, 5000)
+            // a connection can't open a snapshot until it's read something, which is when it finds out the file uses WAL
+            try query("SELECT count(*) FROM sqlite_schema")
+            return
+        }
         
         for register in [FilterRegex.register(on:), FilterFunction.register(on:)] {
             let registered = register(handle)

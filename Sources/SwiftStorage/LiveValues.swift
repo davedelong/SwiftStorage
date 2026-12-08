@@ -10,6 +10,9 @@ import Observation
 /// The results of a `LiveQuery`.
 ///
 /// They never change: when the database does, the query gets new ones.
+///
+/// Values are loaded in batches, the first time one of them is used. If that fails, because of a disk error or a row that
+/// was edited by hand, it's a fatal error.
 public struct LiveValues<T>: RandomAccessCollection {
 
     internal let results: LiveResults<T>
@@ -38,24 +41,28 @@ internal final class LiveResults<T> {
 
     var isCurrent = true
 
-    @ObservationIgnored private let ids: Array<SQLiteValue>
-    @ObservationIgnored private var builder: ValueBuilder
+    @ObservationIgnored let rows: LiveRows
+    /// By batch.
+    @ObservationIgnored private var builders = Dictionary<Int, ValueBuilder>()
 
-    var count: Int { ids.count }
+    var count: Int { rows.ids.count }
 
     init(_ rows: LiveRows) {
-        self.ids = rows.ids
-        self.builder = ValueBuilder(schema: rows.schema, rows: rows.rows)
+        self.rows = rows
     }
 
     func value(at index: Int) throws -> T {
-        try builder.construct(.for(T.self), id: ids[index]) as! T
+        let id = rows.ids[index]
+        let batch = index / rows.batchSize
+        if builders[batch] == nil {
+            builders[batch] = ValueBuilder(schema: rows.schema, rows: try rows.batch(batch))
+        }
+        return try builders[batch]!.construct(rows.type, id: id) as! T
     }
-}
 
-/// The rows a live query found. Values are built from them by whichever actor uses them.
-internal struct LiveRows: Sendable {
-    let schema: Schema
-    var ids = Array<SQLiteValue>()
-    var rows = StoredRows()
+    /// Called when these aren't the latest results any more.
+    func retire() {
+        isCurrent = false
+        rows.loadRemaining()
+    }
 }

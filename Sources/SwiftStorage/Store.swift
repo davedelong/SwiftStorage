@@ -24,6 +24,13 @@ public actor Store {
     private let tables: Array<StoredTable>
     internal let connection: Connection
     internal let changes = ChangeLog()
+    internal let snapshots: LiveSnapshots
+    
+    /// How many values a live query loads at a time.
+    internal var liveBatchSize = 50
+    /// How long a live query's old results can keep loading values as they're needed, before loading the rest of them.
+    internal var oldResultsDelay = Duration.seconds(1)
+    
     private let migrator: any StoreMigrator
     
     internal var sqlTableNames: Set<Name<Table>> {
@@ -55,11 +62,15 @@ public actor Store {
         do {
             let connection = try OpenFile.connect(to: location)
             self.connection = connection
+            self.snapshots = LiveSnapshots(location: location, connection: connection)
             
             let existingTables = try self.connection.tableDefinitions
             try migrator.migrate(existingTables: existingTables, schema: schema, using: connection)
             
-            connection.onCommit = { [changes] in changes.record($0) }
+            connection.onCommit = { [changes, snapshots] tables in
+                snapshots.tablesChanged(tables)
+                changes.record(tables)
+            }
         } catch {
             throw .init(error)
         }

@@ -32,7 +32,7 @@ public final class LiveQuery<T> {
     @ObservationIgnored private var task: Task<Void, Never>?
 
     internal init(_ request: LiveRequest<T>, in store: Store, owner: isolated any Actor) {
-        self.values = LiveValues(results: LiveResults(LiveRows(schema: store.schema)))
+        self.values = LiveValues(results: LiveResults(LiveRows(.for(T.self), schema: store.schema)))
         self.store = store
         self.owner = owner
         start(request)
@@ -40,7 +40,7 @@ public final class LiveQuery<T> {
 
     deinit {
         task?.cancel()
-        values.results.isCurrent = false
+        values.results.retire()
     }
 
     private func start(_ request: LiveRequest<T>) {
@@ -56,7 +56,7 @@ public final class LiveQuery<T> {
             case .success(let rows):
                 let old = values
                 values = LiveValues(results: LiveResults(rows))
-                old.results.isCurrent = false
+                old.results.retire()
                 if isLoaded == false { isLoaded = true }
                 if error != nil { error = nil }
             case .failure(let error):
