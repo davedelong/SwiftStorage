@@ -352,6 +352,137 @@ struct LiveQueryTests {
         #expect(Array(values) == [ann, bob, cat])
     }
 
+    // MARK: - Changing the query
+
+    @Test
+    func changingTheFilter() async throws {
+        let store = try await store()
+        let people = store.observe(LivePerson.self) { $0.name == "Ann" }
+        try await store.settle()
+        #expect(people.values.map(\.name) == ["Ann"])
+
+        people.setFilter { $0.name >= "B" }
+        let old = people.values
+        // until there are new ones
+        #expect(old.map(\.name) == ["Ann"])
+        #expect(old.isCurrent)
+        #expect(people.isLoaded)
+        try await until { old.isCurrent == false }
+        #expect(people.values.map(\.name) == ["Bob", "Cat"])
+
+        people.setFilter { $0.isActive }
+        try await until { people.values.map(\.name) == ["Ann", "Cat"] }
+        people.filter = Filter { $0.id == 2 }
+        try await until { people.values.map(\.name) == ["Bob"] }
+
+        // it keeps up with the new filter's tables, and only runs once
+        try await store.settle()
+        people.setFilter { person in Stored(LiveOther.self).contains { $0.id == person.id } }
+        try await until { people.values.isEmpty }
+        try await store.settle()
+        try await store.save(LiveOther(id: 3))
+        try await store.settle()
+        #expect(people.values.map(\.name) == ["Cat"])
+    }
+
+    @Test
+    func changingTheSort() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        try await store.settle()
+        people.setSort { $0.name.descending() }
+        try await until { people.values.map(\.id) == [3, 2, 1] }
+        people.sort = []
+        try await until { people.values.map(\.id) == [1, 2, 3] }
+        people.setSort {
+            $0.isActive.ascending()
+            $0.name.descending()
+        }
+        try await until { people.values.map(\.id) == [2, 3, 1] }
+    }
+
+    @Test
+    func changingTheLimitAndOffset() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self, limit: 1)
+        try await store.settle()
+        #expect(people.values.map(\.id) == [1])
+        people.limit = 2
+        try await until { people.values.map(\.id) == [1, 2] }
+        people.offset = 1
+        try await until { people.values.map(\.id) == [2, 3] }
+        people.limit = nil
+        people.offset = 0
+        try await until { people.values.map(\.id) == [1, 2, 3] }
+        try await store.settle()
+    }
+
+    @Test
+    func changingToTheSameLimitAndOffset() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self, limit: 2, offset: 1)
+        try await store.settle()
+        let values = people.values
+        people.limit = 2
+        people.offset = 1
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(values.isCurrent)
+    }
+
+    @Test
+    func onlyTheLastChangeMatters() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        for id in 0 ... 100 { people.setFilter { $0.id == id % 4 } }
+        people.setFilter { $0.id == 3 }
+        try await until { people.isLoaded }
+        #expect(people.values.map(\.id) == [3])
+        try await store.settle()
+
+        for id in [1, 2, 3, 1] {
+            people.setFilter { $0.id == id }
+            try await Task.sleep(for: .microseconds(Int.random(in: 0 ..< 500)))
+        }
+        people.setFilter { $0.id == 2 }
+        try await until { people.values.map(\.id) == [2] }
+        try await store.settle()
+        #expect(people.values.map(\.id) == [2])
+    }
+
+    @Test
+    func theyAreObservable() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        let changes = ChangeCounter()
+        changes.track { _ = people.filter }
+        changes.track { _ = people.sort }
+        changes.track { _ = people.limit }
+        changes.track { _ = people.offset }
+        people.setFilter { $0.isActive }
+        people.setSort { $0.name.ascending() }
+        people.limit = 5
+        people.offset = 5
+        #expect(changes.count == 4)
+    }
+
+    @Test
+    func changingToAndFromAnInvalidFilter() async throws {
+        let store = try await store()
+        let people = store.observeAll(LivePerson.self)
+        try await store.settle()
+
+        people.setFilter { _ in .sql("nonsense = 1") }
+        try await until { people.error != nil }
+        #expect(people.values.count == 3)
+        #expect(people.values.isCurrent)
+        try await store.settle(0)
+
+        people.setFilter { $0.id == 1 }
+        try await store.settle()
+        #expect(people.error == nil)
+        #expect(people.values.count == 1)
+    }
+
     // MARK: - Errors
 
     @Test

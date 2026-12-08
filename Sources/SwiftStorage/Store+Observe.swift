@@ -57,6 +57,9 @@ extension Store {
 
     /// Runs a live query, and again after each change that could affect it, until its task is cancelled or it's gone.
     internal nonisolated func run<T>(_ request: LiveRequest<T>, for subscriber: LiveSubscriber<T>) async {
+        // it's easy to change several things at once, when only the last change matters
+        guard Task.isCancelled == false else { return }
+
         let query: PreparedLiveQuery
         do {
             query = try await prepare(request)

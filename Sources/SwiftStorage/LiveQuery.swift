@@ -26,6 +26,28 @@ public final class LiveQuery<T> {
     /// Why the last attempt to get results failed. `values` are the ones from before that.
     public private(set) var error: StoreError?
 
+    /// Which values it finds.
+    ///
+    /// Like the other things that can be changed about a query, its old values stay until it has new ones.
+    public var filter: Filter<T> {
+        didSet { restart() }
+    }
+
+    /// What the values are sorted by.
+    public var sort: Array<Sort<T>> {
+        didSet { restart() }
+    }
+
+    /// The most values it finds; nil for no limit.
+    public var limit: Int? {
+        didSet { if limit != oldValue { restart() } }
+    }
+
+    /// How many values it skips first.
+    public var offset: Int {
+        didSet { if offset != oldValue { restart() } }
+    }
+
     @ObservationIgnored private let store: Store
     // weak because it probably owns this
     @ObservationIgnored private weak let owner: (any Actor)?
@@ -33,9 +55,13 @@ public final class LiveQuery<T> {
 
     internal init(_ request: LiveRequest<T>, in store: Store, owner: isolated any Actor) {
         self.values = LiveValues(results: LiveResults(LiveRows(.for(T.self), schema: store.schema)))
+        self.filter = request.filter
+        self.sort = request.sort
+        self.limit = request.limit
+        self.offset = request.offset
         self.store = store
         self.owner = owner
-        start(request)
+        restart()
     }
 
     deinit {
@@ -43,8 +69,35 @@ public final class LiveQuery<T> {
         values.results.retire()
     }
 
-    private func start(_ request: LiveRequest<T>) {
+    /// Finds different values.
+    ///
+    /// ```swift
+    /// people.setFilter { $0.lastName.hasPrefix(search) }
+    /// ```
+    public func setFilter(_ filter: (Matcher<T, T>) -> Filter<T>) {
+        self.filter = Filter(filter)
+    }
+
+    /// Finds values whose Bool property is true.
+    public func setFilter(_ filter: (Matcher<T, T>) -> Matcher<T, Bool>) {
+        self.filter = Filter { Filter(filter($0)) }
+    }
+
+    /// Sorts the values differently.
+    ///
+    /// ```swift
+    /// people.setSort { $0.lastName.ascending(); $0.age.descending() }
+    /// ```
+    public func setSort(@SortBuilder<T> _ sort: (Matcher<T, T>) -> Array<Sort<T>>) {
+        self.sort = Sort.sorts(sort)
+    }
+
+    private func restart() {
+        precondition(limit ?? 0 >= 0, "A limit can't be negative")
+        precondition(offset >= 0, "An offset can't be negative")
+
         task?.cancel()
+        let request = LiveRequest(filter: filter, sort: sort, limit: limit, offset: offset)
         let subscriber = LiveSubscriber(owner: owner, query: self)
         task = Task { [store] in
             await store.run(request, for: subscriber)
@@ -68,9 +121,9 @@ public final class LiveQuery<T> {
 /// What a live query asks for.
 internal struct LiveRequest<T>: Sendable {
     var filter: Filter<T>
-    var sort = Array<Sort<T>>()
+    var sort: Array<Sort<T>>
     var limit: Int?
-    var offset = 0
+    var offset: Int
 }
 
 /// Gives a query its results, without keeping the query or its actor alive.
