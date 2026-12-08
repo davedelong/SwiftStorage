@@ -469,9 +469,18 @@ internal struct FilterCompiler {
         return isIn
     }
 
-    /// `EXISTS` for "some element matches"; `NOT EXISTS` an element that doesn't, for "every element matches".
-    private mutating func quantified(_ collection: FilterOperand, _ quantifier: Quantifier, _ inner: FilterNode,
-                                     named name: FilterRoot?) throws(StoreError) -> Expression {
+    // MARK: - Collections
+
+    /// A stored collection: the rows `owner` has in the join table of its `field`.
+    private struct Elements {
+        let owner: Scope
+        let field: TypeDescriptor.Field
+        /// The type of the elements, which are in `column`.
+        let type: TypeDescriptor
+        let column: Name<Column>
+    }
+
+    private mutating func elements(of collection: FilterOperand) throws(StoreError) -> Elements {
         guard case .path(let path) = collection, case .property(let last)? = path.last else {
             throw .unsupportedKeyPath(root.rawType, field: "\(collection)", reason: "only a stored collection can be searched")
         }
@@ -481,8 +490,8 @@ internal struct FilterCompiler {
             let owner = try follow(path.dropping(last: 2))
             let field = try self.field(parent, in: owner)
             if case .dictionary(let key, let value) = field.type.kind, let keyPaths = field.type.resolvedType as? any DictionaryType.Type {
-                if last == keyPaths.keysKeyPath { return try exists(quantifier, inner, named: name, in: field, of: owner, element: key, column: "key") }
-                if last == keyPaths.valuesKeyPath { return try exists(quantifier, inner, named: name, in: field, of: owner, element: value, column: "value") }
+                if last == keyPaths.keysKeyPath { return Elements(owner: owner, field: field, type: key, column: "key") }
+                if last == keyPaths.valuesKeyPath { return Elements(owner: owner, field: field, type: value, column: "value") }
             }
         }
 
@@ -490,7 +499,7 @@ internal struct FilterCompiler {
         let field = try self.field(last, in: owner)
         switch field.type.kind {
             case .array(let element), .set(let element):
-                return try exists(quantifier, inner, named: name, in: field, of: owner, element: element, column: "value")
+                return Elements(owner: owner, field: field, type: element, column: "value")
             case .dictionary:
                 throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "a dictionary is searched through its keys or values")
             default:
@@ -498,32 +507,73 @@ internal struct FilterCompiler {
         }
     }
 
-    /// Tests `inner` against the elements in `column` of the rows of `owner`'s collection `field`.
-    private mutating func exists(_ quantifier: Quantifier, _ inner: FilterNode, named name: FilterRoot?, in field: TypeDescriptor.Field, of owner: Scope,
-                                 element: TypeDescriptor, column: Name<Column>) throws(StoreError) -> Expression {
-        let table = try joinTable(for: field, of: owner)
+    /// The query of a collection's elements, for a subquery that tests or counts them.
+    private struct ElementQuery<Result> {
+        /// What the elements' conditions compiled to.
+        let result: Result
+        let from: SelectCore.Source.From
+        /// Picks out the owner's elements from everyone's.
+        let owned: Expression
+    }
+
+    /// Runs `body`, whose paths may start at an element of the collection.
+    private mutating func query<Result>(_ elements: Elements, named name: FilterRoot?,
+                                        _ body: (inout Self) throws(StoreError) -> Result) throws(StoreError) -> ElementQuery<Result> {
+        let table = try joinTable(for: elements.field, of: elements.owner)
         let aliases = nextAliases()
         var query: Query
-        if element.isComposite {
-            let type = element.resolvedTypeDescriptor
+        if elements.type.isComposite {
+            let type = elements.type.resolvedTypeDescriptor
             guard let target = schema.directTable(for: type.id) else { throw .typeNotPartOfSchema(type.rawType) }
             query = Query(root: Scope(type: type, alias: aliases.target, level: queries.count), name)
             // every row refers to an element, so this join can be inner
-            let on = Expression.columnName(nil, aliases.target, "id") == .columnName(nil, aliases.row, column)
+            let on = Expression.columnName(nil, aliases.target, "id") == .columnName(nil, aliases.row, elements.column)
             query.joins.append(Join.JoinsElement(joinOperator: .join, tableOrSubquery: aliased(target, as: aliases.target), joinConstraint: .on(on)))
         } else {
-            query = Query(root: Scope(type: element, alias: nil, level: queries.count, value: .columnName(nil, aliases.row, column)), name)
+            let value = Expression.columnName(nil, aliases.row, elements.column)
+            query = Query(root: Scope(type: elements.type, alias: nil, level: queries.count, value: value), name)
         }
 
         queries.append(query)
-        let condition = try expression(for: inner)
+        let result = try body(&self)
         let finished = queries.removeLast()
 
-        let owned = Expression.columnName(nil, aliases.row, "owner") == owner.id
+        let join = Join(tableOrSubquery: aliased(table, as: aliases.row), joins: finished.joins.isEmpty ? nil : List(finished.joins))
+        return ElementQuery(result: result, from: .join(join), owned: .columnName(nil, aliases.row, "owner") == elements.owner.id)
+    }
+
+    /// `EXISTS` for "some element matches"; `NOT EXISTS` an element that doesn't, for "every element matches".
+    private mutating func quantified(_ collection: FilterOperand, _ quantifier: Quantifier, _ inner: FilterNode,
+                                     named name: FilterRoot?) throws(StoreError) -> Expression {
+        let query = try query(try elements(of: collection), named: name) { compiler throws(StoreError) in try compiler.expression(for: inner) }
         // a NULL condition has to count against "every": the Swift closure could only have returned false
-        let test = quantifier == .any ? condition : .equals(condition, negated: true, distinct: false, from: .literalValue(.true))
-        let from = Join(tableOrSubquery: aliased(table, as: aliases.row), joins: finished.joins.isEmpty ? nil : List(finished.joins))
-        return .exists(negated: quantifier == .all, selectOne(from: .join(from), where: owned && test))
+        let test = quantifier == .any ? query.result : .equals(query.result, negated: true, distinct: false, from: .literalValue(.true))
+        return .exists(negated: quantifier == .all, selectOne(from: query.from, where: query.owned && test))
+    }
+
+    private mutating func aggregate(_ aggregate: FilterAggregate) throws(StoreError) -> ResolvedOperand {
+        let query = try query(try elements(of: aggregate.collection), named: aggregate.element) { compiler throws(StoreError) in
+            let value: Expression? = if let value = aggregate.value { try compiler.operand(value).expression } else { nil }
+            let condition: Expression? = aggregate.condition.isAlwaysTrue ? nil : try compiler.expression(for: aggregate.condition)
+            return (value: value, condition: condition)
+        }
+        let value = query.result.value ?? .literalValue(.integer(1))
+
+        let result: Expression
+        var isNullable = false
+        switch aggregate.function {
+            case .count: result = .function("count", .star, nil, nil)
+            // sum is NULL for no rows; total is 0 but always floating point
+            case .sum: result = function("coalesce", function("sum", value), 0)
+            case .total: result = function("total", value)
+            case .minimum: (result, isNullable) = (function("min", value), true)
+            case .maximum: (result, isNullable) = (function("max", value), true)
+            case .average: (result, isNullable) = (function("avg", value), true)
+        }
+
+        var select = selectOne(from: query.from, where: query.result.condition.map { query.owned && $0 } ?? query.owned)
+        select.resultColumns = [.expression(expression: result)]
+        return ResolvedOperand(expression: .select(select), canBeNull: isNullable)
     }
 
     // MARK: - Operands
@@ -577,6 +627,8 @@ internal struct FilterCompiler {
                 let l = try self.operand(lhs)
                 let r = try self.operand(rhs)
                 return ResolvedOperand(expression: arithmetic(l.expression, op, r.expression), canBeNull: l.canBeNull || r.canBeNull)
+            case .aggregate(let aggregate):
+                return try self.aggregate(aggregate)
             case .member(_, let keyPath):
                 throw .unsupportedKeyPath(root.rawType, field: "\(keyPath)", reason: "only stored properties can be followed")
         }

@@ -107,6 +107,12 @@ internal indirect enum FilterNode: Sendable {
     case or(Array<FilterNode>)
     case not(FilterNode)
 
+    /// Whether this is a condition everything meets.
+    var isAlwaysTrue: Bool {
+        if case .and(let nodes) = self { return nodes.isEmpty }
+        return false
+    }
+
     fileprivate var conjuncts: Array<FilterNode> {
         if case .and(let nodes) = self { return nodes }
         return [self]
@@ -210,6 +216,8 @@ internal indirect enum FilterOperand: Sendable {
     case isEmpty(FilterOperand, SQLiteValue)
     /// A calculation; nil where either side is.
     case arithmetic(FilterOperand, ArithmeticOperator, FilterOperand)
+    /// Something worked out from every element of the collection an operand names.
+    case aggregate(FilterAggregate)
     /// A value of a stored type, which a relationship can be compared to.
     case record(TypeDescriptor, RecordValue)
 
@@ -255,6 +263,28 @@ internal indirect enum FilterOperand: Sendable {
         }
         return .record(resolved, .fields(encoded))
     }
+}
+
+/// A calculation over the elements of a collection. Paths in `value` and `condition` may start at `element`.
+internal struct FilterAggregate: Sendable {
+
+    enum Function: Sendable {
+        case count
+        /// The sum of integers, or 0 when there aren't any elements.
+        case sum
+        /// The sum of floating point numbers, or 0 when there aren't any elements.
+        case total
+        // nil when there aren't any elements
+        case minimum, maximum, average
+    }
+
+    var function: Function
+    var collection: FilterOperand
+    var element: FilterRoot?
+    /// What's calculated for each element; nothing for `count`.
+    var value: FilterOperand?
+    /// Which elements are included.
+    var condition: FilterNode
 }
 
 internal enum RecordValue: Sendable {
