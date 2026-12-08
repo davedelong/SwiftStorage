@@ -30,19 +30,7 @@ internal struct TypeDescriptor: Identifiable, Equatable, Hashable, Sendable {
         }
     }
     
-    indirect enum Kind: Equatable, Hashable, Sendable {
-        static func ==(lhs: Self, rhs: Self) -> Bool {
-            switch (lhs, rhs) {
-                case (.singleValue, .singleValue): return true
-                case (.set(let l), .set(let r)): return l == r
-                case (.array(let l), .array(let r)): return l == r
-                case (.dictionary(let lK, let lV), .dictionary(let rK, let rV)): return lK == rK && lV == rV
-                case (.composite(let l), .composite(let r)): return l == r
-                case (.unknown, .unknown): return true
-                default: return false
-            }
-        }
-        
+    indirect enum Kind: Sendable {
         case singleValue
         case set(TypeDescriptor)
         case array(TypeDescriptor)

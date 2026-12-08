@@ -20,10 +20,6 @@ internal protocol PrimitiveType {
     static var storageType: TypeName { get }
 }
 
-func isAnyPrimitiveType(_ t: any Any.Type) -> Bool {
-    underlyingPrimitiveType(t) != nil
-}
-
 func underlyingPrimitiveType(_ t: any Any.Type) -> (any PrimitiveType.Type)? {
     return primitiveTypeLock.withLock { cache in
         let id = ObjectIdentifier(t)
@@ -125,21 +121,7 @@ extension RawRepresentable {
     static var rawValueType: Any.Type { RawValue.self }
 }
 
-// MARK: - Identifiable
-
-extension Identifiable {
-    static var identifierType: any Any.Type { ID.self }
-}
-
 // MARK: - Optionals
-
-func isOptional(_ t: any Any.Type) -> Bool { t is any OptionalType.Type }
-
-func isNil(_ t: Any) -> Bool {
-    guard let optional = t as? OptionalType else { return false }
-    guard let inner = optional.wrappedValue else { return true }
-    return isNil(inner)
-}
 
 func unwrap(_ t: any Any.Type) -> (any Any.Type, Int) {
     var t1 = t
@@ -161,32 +143,15 @@ internal protocol OptionalType {
     static var wrappedType: Any.Type { get }
     static var nilValue: Any { get }
     var wrappedValue: Any? { get }
-    var isNull: Bool { get }
 }
 
 extension Optional: OptionalType {
     static var wrappedType: any Any.Type { Wrapped.self }
     static var nilValue: Any { Optional<Wrapped>.none as Any }
     var wrappedValue: Any? { self }
-    var isNull: Bool {
-        if case .none = self { return true }
-        return false
-    }
-}
-
-extension Optional: PrimitiveType where Wrapped: PrimitiveType {
-    static var storageType: TypeName { Wrapped.storageType }
-    static var isOptional: Bool { true }
 }
 
 // MARK: - Collections
-
-// Primitive types (String, Data, …) may conform to Sequence, but they're stored
-// as a single value and so are never multi-value.
-func isMultiValue(_ t: any Any.Type) -> Bool {
-    if isAnyPrimitiveType(t) { return false }
-    return t is any Sequence.Type
-}
 
 // The `make` functions build a typed collection from erased elements, returning nil if any element is the wrong type.
 // The key paths are what a filter records for `count` and `isEmpty`, so the compiler can recognize them.

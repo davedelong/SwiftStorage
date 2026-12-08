@@ -12,9 +12,6 @@ public enum TableIncompatibility: Equatable, Sendable, CustomStringConvertible {
     /// The existing table's `CREATE TABLE` statement couldn't be parsed.
     case unreadableDefinition(sql: String)
     
-    /// The schema needs a column the existing table doesn't have.
-    case missingColumn(Name<Column>)
-    
     case cannotAlterPrimaryKey
     
     /// The existing table has a column the schema doesn't know about, and rows can't be inserted without a value for it.
@@ -34,8 +31,6 @@ public enum TableIncompatibility: Equatable, Sendable, CustomStringConvertible {
         switch self {
             case .unreadableDefinition(let sql):
                 return "unable to parse existing definition: \(sql)"
-            case .missingColumn(let name):
-                return "missing column '\(name.value)'"
             case .cannotAlterPrimaryKey:
                 return "The primary key of a table cannot be altered"
             case .cannotAddRequiredColumn(let col):
@@ -171,13 +166,10 @@ extension ColumnDefinition {
     fileprivate var isNullable: Bool { hasAnyConstraint(where: \.isNotNull) == false }
     fileprivate var hasDefaultValue: Bool { hasAnyConstraint(where: \.isDefaultValue) }
     fileprivate var isPrimaryKey: Bool { hasAnyConstraint(where: \.isPrimaryKey) }
-    fileprivate var isForeignKey: Bool { hasAnyConstraint(where: \.isForeignKey) }
     fileprivate var isGenerated: Bool { hasAnyConstraint(where: \.isGenerated) }
 }
 
 extension ColumnConstraint.Constraint {
-    var isKey: Bool { isPrimaryKey || isForeignKey }
-    
     var isNotNull: Bool {
         if case .notNull = self { return true }
         return false
@@ -185,16 +177,6 @@ extension ColumnConstraint.Constraint {
     
     var isPrimaryKey: Bool {
         if case .primaryKey = self { return true }
-        return false
-    }
-    
-    var isAutoincrementing: Bool {
-        if case .primaryKey(_, _, let autoincrement) = self { return autoincrement }
-        return false
-    }
-    
-    var isForeignKey: Bool {
-        if case .foreignKey = self { return true }
         return false
     }
     

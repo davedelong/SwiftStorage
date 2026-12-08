@@ -24,7 +24,6 @@ struct TableIncompatibilityTests {
     @Test
     func descriptions() throws {
         #expect(TableIncompatibility.unreadableDefinition(sql: "x y").description == "unable to parse existing definition: x y")
-        #expect(TableIncompatibility.missingColumn("age").description == "missing column 'age'")
         #expect(TableIncompatibility.cannotAlterPrimaryKey.description == "The primary key of a table cannot be altered")
         #expect(TableIncompatibility.cannotAlterColumnNullability(try column("age INTEGER")).description == "Cannot alter nullability of age")
         #expect(TableIncompatibility.invalidColumnType("age", oldType: .integer, newType: .text).description == "Cannot change type of column 'age' from INTEGER to TEXT")
@@ -69,23 +68,5 @@ struct TableIncompatibilityTests {
         let result = try diff(from: "CREATE TABLE t (a TEXT)", to: "CREATE TABLE t (a TEXT, b TEXT NOT NULL GENERATED ALWAYS AS (a) VIRTUAL)")
         #expect(result.0 == [])
         #expect(result.1.count == 1)
-    }
-
-    // MARK: - Constraints
-
-    @Test
-    func constraints() throws {
-        func constraint(_ definition: String) throws -> ColumnConstraint.Constraint {
-            try #require(try column(definition).constraints.first?.constraint)
-        }
-        let primaryKey = try constraint("a INTEGER PRIMARY KEY")
-        let autoincrementing = try constraint("a INTEGER PRIMARY KEY AUTOINCREMENT")
-        let foreignKey = try constraint("a INTEGER REFERENCES t (id)")
-        let notNull = try constraint("a INTEGER NOT NULL")
-
-        #expect([primaryKey, autoincrementing, foreignKey, notNull].map(\.isKey) == [true, true, true, false])
-        #expect([primaryKey, autoincrementing, foreignKey, notNull].map(\.isPrimaryKey) == [true, true, false, false])
-        #expect([primaryKey, autoincrementing, foreignKey, notNull].map(\.isForeignKey) == [false, false, true, false])
-        #expect([primaryKey, autoincrementing, foreignKey, notNull].map(\.isAutoincrementing) == [false, true, false, false])
     }
 }
