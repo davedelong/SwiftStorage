@@ -6,16 +6,6 @@
 //
 
 // Enums are stored by raw value; `FilterOperand` encodes them, and compiling throws if the raw type isn't storable.
-// Equatable too, so these outrank the stored-type extension in Matcher+Equatable.
-extension Matcher where V: RawRepresentable & Equatable {
-    public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func != (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-}
-
 extension Matcher where V: RawRepresentable & Comparable {
     public static func < (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }

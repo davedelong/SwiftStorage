@@ -5,7 +5,7 @@
 //  Created by Dave DeLong on 12/7/26.
 //
 
-// A stored type, such as a relationship. An Identifiable value matches the row with its id; any other value matches
+// A primitive, or a stored type such as a relationship. Of those, an Identifiable value matches the row with its id; any other value matches
 // when every stored field does. Values holding collections are rejected when the filter runs.
 extension Matcher where V: Equatable {
     public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }

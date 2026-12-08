@@ -12,12 +12,6 @@ import Foundation
 // MARK: - Character
 
 extension Matcher where V == Character {
-    public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func != (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
     public static func < (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
@@ -44,12 +38,6 @@ extension Sequence where Element == Character? {
 // MARK: - String
 
 extension Matcher where V == String {
-    public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func != (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
     public static func < (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
@@ -114,12 +102,6 @@ extension Sequence where Element == String? {
 // MARK: - UUID
 
 extension Matcher where V == UUID {
-    public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func != (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
     public static func < (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
@@ -145,15 +127,6 @@ extension Sequence where Element == UUID? {
 
 // MARK: - URL
 
-extension Matcher where V == URL {
-    public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func != (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-}
-
 extension Sequence where Element == URL {
     public func contains<T>(_ matcher: Matcher<T, URL>) -> Filter<T> { member(matcher) }
     public func contains<T>(_ matcher: Matcher<T, URL?>) -> Filter<T> { member(matcher) }
@@ -166,12 +139,6 @@ extension Sequence where Element == URL? {
 // MARK: - Decimal
 
 extension Matcher where V == Decimal {
-    public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func == (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
-    public static func != (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
-    public static func != (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .notEqual, rhs) }
     public static func < (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }

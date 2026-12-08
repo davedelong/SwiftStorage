@@ -124,7 +124,7 @@ extension Matcher where V == T {
 
 // MARK: - Operators
 //
-// One extension per non-optional type the database can store, so the compiler rejects filters on anything else.
+// Every Equatable type has `==` and `!=`. Ordering has one extension per non-optional type the database can store.
 // Ordering follows the stored form, which differs from Swift for Decimal (text) and UInt64/UInt above Int64.max (bit pattern).
 
 extension Matcher {

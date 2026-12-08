@@ -16,7 +16,7 @@ struct OperatorRow<V: Sendable>: Identifiable, Sendable {
     let b: V
 }
 
-/// The comparison operators, which every type that can be stored has its own copies of.
+/// The comparison operators, with every type that can be stored.
 struct OperatorFilterTests {
 
     private typealias Match<V: Sendable> = (Matcher<OperatorRow<V>, OperatorRow<V>>) -> SwiftStorage.Filter<OperatorRow<V>>
