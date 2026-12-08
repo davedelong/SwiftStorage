@@ -113,6 +113,19 @@ internal indirect enum FilterNode: Sendable {
         return false
     }
 
+    /// What the paths outside of any collection's elements start from, which can only be the value being filtered.
+    var outermostRoots: Set<FilterRoot> {
+        switch self {
+            case .constant: return []
+            case .compare(let lhs, _, let rhs): return lhs.outermostRoots.union(rhs.outermostRoots)
+            case .member(let value, let others): return others.reduce(into: value.outermostRoots) { $0.formUnion($1.outermostRoots) }
+            case .matches(let value, _): return value.outermostRoots
+            case .quantified(let collection, _, _, _): return collection.outermostRoots
+            case .and(let nodes), .or(let nodes): return nodes.reduce(into: []) { $0.formUnion($1.outermostRoots) }
+            case .not(let node): return node.outermostRoots
+        }
+    }
+
     fileprivate var conjuncts: Array<FilterNode> {
         if case .and(let nodes) = self { return nodes }
         return [self]
@@ -220,6 +233,10 @@ internal indirect enum FilterOperand: Sendable {
     case arithmetic(FilterOperand, ArithmeticOperator, FilterOperand)
     /// Something worked out from every element of the collection an operand names.
     case aggregate(FilterAggregate)
+    /// Every stored value of a type, as a collection.
+    case stored(TypeDescriptor)
+    /// Every stored value of `owner` whose property at the key path is the operand, or a collection holding it.
+    case referrers(FilterOperand, owner: TypeDescriptor, AnyKeyPath)
     /// A value of a stored type, which a relationship can be compared to.
     case record(TypeDescriptor, RecordValue)
 
@@ -231,6 +248,17 @@ internal indirect enum FilterOperand: Sendable {
         self = FilterOperand.encode(value, as: TypeDescriptor.for(V.self))
     }
 
+    var outermostRoots: Set<FilterRoot> {
+        switch self {
+            case .path(let path): return path.root.map { [$0] } ?? []
+            case .value, .unsupported, .stored, .record: return []
+            case .coalesce(let l, let r), .arithmetic(let l, _, let r): return l.outermostRoots.union(r.outermostRoots)
+            case .member(let operand, _), .isEmpty(let operand, _), .referrers(let operand, _, _): return operand.outermostRoots
+            case .call(_, let arguments), .sqlFunction(_, let arguments): return arguments.reduce(into: []) { $0.formUnion($1.outermostRoots) }
+            case .aggregate(let aggregate): return aggregate.collection.outermostRoots
+        }
+    }
+
     /// The value of a primitive's computed property, for the few the database can work out.
     static func computed(_ keyPath: AnyKeyPath, of operand: FilterOperand) -> FilterOperand? {
         switch keyPath {
@@ -240,6 +268,18 @@ internal indirect enum FilterOperand: Sendable {
             case \Data.isEmpty: return .isEmpty(operand, .blob(Data()))
             default: return nil
         }
+    }
+
+    /// The `count` or `isEmpty` of a collection that isn't a property.
+    static func size(_ keyPath: AnyKeyPath, of collection: FilterOperand, _ type: any CollectionSizeKeyPaths.Type) -> FilterOperand? {
+        switch collection {
+            case .stored, .referrers: break
+            default: return nil
+        }
+        let count = FilterOperand.aggregate(FilterAggregate(function: .count, collection: collection, condition: .and([])))
+        if keyPath == type.countKeyPath { return count }
+        if keyPath == type.isEmptyKeyPath { return .isEmpty(count, .integer(0)) }
+        return nil
     }
 
     private static func encode(_ value: Any, as type: TypeDescriptor) -> FilterOperand {

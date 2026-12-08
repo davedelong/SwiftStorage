@@ -32,3 +32,19 @@ extension Matcher where V: Comparable {
     public static func >= <U>(lhs: Self, rhs: Matcher<U, V>) -> Filter<T> { Filter(.compare(.init(lhs), .greaterOrEqual, .init(rhs))) }
     public static func >= <U>(lhs: Matcher<U, V>, rhs: Self) -> Filter<T> { Filter(.compare(.init(lhs), .greaterOrEqual, .init(rhs))) }
 }
+
+// MARK: - Optional and not
+
+// Swift wraps the other side to compare an optional with something that isn't, as in `$0.age == Stored(Person.self).max(\.age)`.
+
+extension Matcher where V: Equatable {
+    public static func == (lhs: Self, rhs: Matcher<T, V?>) -> Filter<T> { Filter(.compare(.init(lhs), .equal, .init(rhs))) }
+    public static func == (lhs: Matcher<T, V?>, rhs: Self) -> Filter<T> { Filter(.compare(.init(lhs), .equal, .init(rhs))) }
+    public static func != (lhs: Self, rhs: Matcher<T, V?>) -> Filter<T> { Filter(.compare(.init(lhs), .notEqual, .init(rhs))) }
+    public static func != (lhs: Matcher<T, V?>, rhs: Self) -> Filter<T> { Filter(.compare(.init(lhs), .notEqual, .init(rhs))) }
+
+    public static func == <U>(lhs: Self, rhs: Matcher<U, V?>) -> Filter<T> { Filter(.compare(.init(lhs), .equal, .init(rhs))) }
+    public static func == <U>(lhs: Matcher<U, V?>, rhs: Self) -> Filter<T> { Filter(.compare(.init(lhs), .equal, .init(rhs))) }
+    public static func != <U>(lhs: Self, rhs: Matcher<U, V?>) -> Filter<T> { Filter(.compare(.init(lhs), .notEqual, .init(rhs))) }
+    public static func != <U>(lhs: Matcher<U, V?>, rhs: Self) -> Filter<T> { Filter(.compare(.init(lhs), .notEqual, .init(rhs))) }
+}

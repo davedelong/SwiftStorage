@@ -116,23 +116,24 @@ enum Fix {
     static func check(_ filter: (Matcher<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>, swift: (FixPerson) -> Bool,
                       sourceLocation: SourceLocation = #_sourceLocation) async throws -> Array<String> {
         let store = try await store()
-        let built = filter(Matcher())
+        let built = SwiftStorage.Filter(filter)
         let found = try await store.fetch(FixPerson.self, matching: built)
         #expect(found.map(\.name) == everyone.filter(swift).map(\.name), sourceLocation: sourceLocation)
-        let others = try await store.fetch(FixPerson.self, matching: !built)
+        // a closure again, so the negation's value is named too
+        let others = try await store.fetch(FixPerson.self) { !filter($0) }
         #expect(others.map(\.name) == everyone.filter { swift($0) == false }.map(\.name), "negated", sourceLocation: sourceLocation)
         return found.map(\.name)
     }
 
     static func sql(_ filter: (Matcher<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>) throws -> (from: String, where: String, bindings: Array<SQLiteValue>) {
-        let compiled = try FilterCompiler.compile(filter(Matcher()), schema: try Schema(FixPerson.self))
+        let compiled = try FilterCompiler.compile(SwiftStorage.Filter(filter), schema: try Schema(FixPerson.self))
         return (try compiled.from.sql(), try compiled.condition.sql(), compiled.bindings)
     }
 
     static func error(_ filter: (Matcher<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>) throws -> StoreError? {
         let schema = try Schema(FixPerson.self)
         do {
-            _ = try FilterCompiler.compile(filter(Matcher()), schema: schema)
+            _ = try FilterCompiler.compile(SwiftStorage.Filter(filter), schema: schema)
             return nil
         } catch {
             return error

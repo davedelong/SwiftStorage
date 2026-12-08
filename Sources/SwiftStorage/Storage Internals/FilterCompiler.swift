@@ -52,6 +52,7 @@ internal struct FilterCompiler {
         bindings = []
         aliasCount = 0
         queries = [Query(root: Scope(type: root, alias: table.tableName, level: 0), filterRoot)]
+        if filterRoot == nil { queries[0].names = node.outermostRoots.filter { $0.type == root } }
         let condition = try expression(for: node)
         let query = queries.removeLast()
 
@@ -559,8 +560,56 @@ internal struct FilterCompiler {
         /// What the elements' conditions compiled to.
         let result: Result
         let from: SelectCore.Source.From
-        /// Picks out the owner's elements from everyone's.
-        let owned: Expression
+        /// Picks out the collection's elements from everything in `from`; nil if that's all of it.
+        let owned: Expression?
+
+        func `where`(_ condition: Expression?) -> Expression {
+            guard let owned, let condition else { return owned ?? condition ?? .literalValue(.true) }
+            return owned && condition
+        }
+    }
+
+    /// Runs `body`, whose paths may start at an element of the collection.
+    private mutating func query<Result>(_ collection: FilterOperand, named name: FilterRoot?,
+                                        _ body: (inout Self) throws(StoreError) -> Result) throws(StoreError) -> ElementQuery<Result> {
+        switch collection {
+            case .stored(let type):
+                return try query(type, named: name, owned: { _ in nil }, body)
+
+            case .referrers(let value, let owner, let keyPath):
+                // these belong to the enclosing query
+                guard let side = try side(value) else { throw .unsupportedValue(owner.rawType) }
+                let identity = try identity(of: side)
+
+                let scope = Scope(type: owner, alias: nil, level: queries.count)
+                guard schema.directTable(for: owner.id) != nil else { throw .typeNotPartOfSchema(owner.rawType) }
+                let field = try field(keyPath, in: scope)
+                guard field.type.isCollection || field.type.isComposite else {
+                    throw .unsupportedKeyPath(owner.rawType, field: field.name, reason: "it doesn't refer to a stored value")
+                }
+                let table = try joinTable(for: field, of: scope)
+                let row = nextAliases().row
+                // IN, so an owner whose collection holds the value twice is still one element
+                var owners = selectOne(from: .tables([aliased(table, as: row)]), where: .columnName(nil, row, "value") == identity)
+                owners.resultColumns = [.expression(expression: .columnName(nil, row, "owner"))]
+                return try query(owner, named: name, owned: { .inStatement($0.id, negated: false, owners) }, body)
+
+            default:
+                return try query(try elements(of: collection), named: name, body)
+        }
+    }
+
+    /// Runs `body`, whose paths may start at a stored value of `type`.
+    private mutating func query<Result>(_ type: TypeDescriptor, named name: FilterRoot?, owned: (Scope) -> Expression?,
+                                        _ body: (inout Self) throws(StoreError) -> Result) throws(StoreError) -> ElementQuery<Result> {
+        guard let table = schema.directTable(for: type.id) else { throw .typeNotPartOfSchema(type.rawType) }
+        let scope = Scope(type: type, alias: nextAliases().target, level: queries.count)
+        queries.append(Query(root: scope, name))
+        let result = try body(&self)
+        let finished = queries.removeLast()
+
+        let join = Join(tableOrSubquery: aliased(table, as: scope.alias!), joins: finished.joins.isEmpty ? nil : List(finished.joins))
+        return ElementQuery(result: result, from: .join(join), owned: owned(scope))
     }
 
     /// Runs `body`, whose paths may start at an element of the collection.
@@ -595,14 +644,14 @@ internal struct FilterCompiler {
     /// `EXISTS` for "some element matches"; `NOT EXISTS` an element that doesn't, for "every element matches".
     private mutating func quantified(_ collection: FilterOperand, _ quantifier: Quantifier, _ inner: FilterNode,
                                      named name: FilterRoot?) throws(StoreError) -> Expression {
-        let query = try query(try elements(of: collection), named: name) { compiler throws(StoreError) in try compiler.expression(for: inner) }
+        let query = try query(collection, named: name) { compiler throws(StoreError) in try compiler.expression(for: inner) }
         // a NULL condition has to count against "every": the Swift closure could only have returned false
         let test = quantifier == .any ? query.result : .equals(query.result, negated: true, distinct: false, from: .literalValue(.true))
-        return .exists(negated: quantifier == .all, selectOne(from: query.from, where: query.owned && test))
+        return .exists(negated: quantifier == .all, selectOne(from: query.from, where: query.where(test)))
     }
 
     private mutating func aggregate(_ aggregate: FilterAggregate) throws(StoreError) -> ResolvedOperand {
-        let query = try query(try elements(of: aggregate.collection), named: aggregate.element) { compiler throws(StoreError) in
+        let query = try query(aggregate.collection, named: aggregate.element) { compiler throws(StoreError) in
             let value: Expression? = if let value = aggregate.value { try compiler.operand(value).expression } else { nil }
             let condition: Expression? = aggregate.condition.isAlwaysTrue ? nil : try compiler.expression(for: aggregate.condition)
             return (value: value, condition: condition)
@@ -621,7 +670,7 @@ internal struct FilterCompiler {
             case .average: (result, isNullable) = (function("avg", value), true)
         }
 
-        var select = selectOne(from: query.from, where: query.result.condition.map { query.owned && $0 } ?? query.owned)
+        var select = selectOne(from: query.from, where: query.where(query.result.condition))
         select.resultColumns = [.expression(expression: result)]
         return ResolvedOperand(expression: .select(select), canBeNull: isNullable)
     }
@@ -679,6 +728,8 @@ internal struct FilterCompiler {
                 return ResolvedOperand(expression: arithmetic(l.expression, op, r.expression), canBeNull: l.canBeNull || r.canBeNull)
             case .aggregate(let aggregate):
                 return try self.aggregate(aggregate)
+            case .stored(let type), .referrers(_, let type, _):
+                throw .unsupportedKeyPath(type.rawType, field: "self", reason: "collections can only be filtered with contains, allSatisfy, count or isEmpty")
             case .member(_, let keyPath):
                 throw .unsupportedKeyPath(root.rawType, field: "\(keyPath)", reason: "only stored properties can be followed")
         }

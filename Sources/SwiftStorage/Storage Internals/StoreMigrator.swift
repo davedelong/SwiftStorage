@@ -33,6 +33,7 @@ struct DefaultMigrator: StoreMigrator {
             
         }
         
+        actions.append(contentsOf: newTables.compactMap(\.index))
         // after every table, since a trigger can name any of them
         actions.append(contentsOf: newTables.compactMap(\.cleanup))
         

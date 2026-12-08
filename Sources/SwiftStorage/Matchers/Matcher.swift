@@ -85,6 +85,7 @@ public struct Matcher<T, V>: Sendable {
 
     private func appending<X>(_ keyPath: AnyKeyPath) -> Matcher<T, X> {
         if let array = unwrap(V.self).0 as? any ArrayType.Type {
+            if let size = FilterOperand.size(keyPath, of: operand, array) { return Matcher<T, X>(operand: size) }
             if keyPath == array.firstKeyPath { return appending(.index(0)) }
             if keyPath == array.lastKeyPath { return appending(.last) }
         }

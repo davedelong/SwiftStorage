@@ -52,9 +52,20 @@ internal struct StoredTable: Identifiable {
     /// Deletes the non-Identifiable value a join row pointed at, once nothing points at it.
     var cleanup: CreateTriggerStatement?
     
+    /// Finds the join rows that point at a value, for deleting it and for inverse relationships; the primary key starts with the owner.
+    var index: CreateIndexStatement?
+    
     mutating func resolveStatements(using schema: Schema) {
         resolveCreate(using: schema)
+        resolveIndex()
         resolveCleanup(using: schema)
+    }
+    
+    private mutating func resolveIndex() {
+        guard case .multiValue = kind, case .foreignKey? = columns.last(where: { $0.name.value == "value" }) else { return }
+        // indexes share a namespace with tables, whose names all start with Q_
+        index = CreateIndexStatement(ifNotExists: true, indexName: Name("I_" + tableName.value + "_value"), tableName: tableName,
+                                     indexedColumns: [IndexedColumn(target: .columnName("value"))])
     }
     
     private mutating func resolveCleanup(using schema: Schema) {
