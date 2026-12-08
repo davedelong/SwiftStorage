@@ -138,7 +138,7 @@ struct OuterFilterTests {
         await #expect(throws: StoreError.self) { try await store.delete(matching: oldest) }
         await #expect(throws: StoreError.self) { try await store.deleteAll(matching: oldest) }
         // in particular, nothing was deleted
-        #expect(try await store.count(FixPerson.self) == 4)
+        #expect(try await store.count(of: FixPerson.self) == 4)
     }
 
     @Test

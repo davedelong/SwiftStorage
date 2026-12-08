@@ -98,14 +98,14 @@ struct StoreTests {
     }
 
     @Test
-    func migrationKeepsExistingRows() throws {
-        try withTemporaryDatabase { url in
+    func migrationKeepsExistingRows() async throws {
+        try await withTemporaryDatabase { url in
             try seed(url, """
                 CREATE TABLE Q_SchemaPerson (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL) STRICT;
                 INSERT INTO Q_SchemaPerson (id, name) VALUES (1, 'Ada');
                 """)
-            _ = try Store(schema: try Schema(SchemaPerson.self), location: .file(url))
-            #expect(try rowCount(of: "Q_SchemaPerson", in: url) == 1)
+            let s = try Store(schema: try Schema(SchemaPerson.self), location: .file(url))
+            #expect(try await s.count(of: SchemaPerson.self) == 1)
         }
     }
 
@@ -166,19 +166,6 @@ struct StoreTests {
         let definitions = try Connection(location: .file(url)).tableDefinitions
         let sql = try #require(definitions[Name(table)], "no table \(table)", sourceLocation: sourceLocation)
         return try CreateTableStatement(parsing: sql).columns.map(\.name.value)
-    }
-
-    private func rowCount(of table: String, in url: URL) throws -> Int {
-        let connection = try Connection(location: .file(url))
-        return try connection.withHandle { handle in
-            var statement: OpaquePointer?
-            guard sqlite3_prepare_v2(handle, "SELECT COUNT(*) FROM \"\(table)\"", -1, &statement, nil) == SQLITE_OK else {
-                throw SQLiteError(code: nil, message: nil, handle: handle)
-            }
-            defer { sqlite3_finalize(statement) }
-            guard sqlite3_step(statement) == SQLITE_ROW else { throw SQLiteError(code: nil, message: nil, handle: handle) }
-            return Int(sqlite3_column_int64(statement, 0))
-        }
     }
 
     /// Opens a store over the database at `url`, returning the incompatibility it threw, or `nil` if it opened.

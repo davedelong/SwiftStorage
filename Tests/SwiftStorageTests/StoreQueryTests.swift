@@ -64,28 +64,28 @@ struct StoreQueryTests {
     @Test
     func count() async throws {
         let store = try await Fix.store()
-        #expect(try await store.count(FixPerson.self) == 4)
-        #expect(try await store.count(FixPerson.self) { $0.age >= 18 } == 3)
-        #expect(try await store.count(FixPerson.self) { $0.isActive } == 2)
-        #expect(try await store.count(FixPerson.self) { $0.age > 1000 } == 0)
+        #expect(try await store.count(of: FixPerson.self) == 4)
+        #expect(try await store.count(of: FixPerson.self) { $0.age >= 18 } == 3)
+        #expect(try await store.count(of: FixPerson.self) { $0.isActive } == 2)
+        #expect(try await store.count(of: FixPerson.self) { $0.age > 1000 } == 0)
         let p = Matcher<FixPerson, FixPerson>()
         #expect(try await store.count(matching: p.age == 17 || p.age == 18) == 2)
         // a type that's only stored as part of another
-        #expect(try await store.count(FixPet.self) == 3)
+        #expect(try await store.count(of: FixPet.self) == 3)
     }
 
     @Test
     func joinsDoNotRepeatValues() async throws {
         let store = try await Fix.store()
-        #expect(try await store.count(FixPerson.self) { $0.address.city != "" && $0.pet.name != "x" && $0.scores["math"] != 1 && $0.pets.last.age != 0 } == 4)
-        #expect(try await store.count(FixPerson.self) { $0.pets.contains { $0.age > 1 } } == 2)
+        #expect(try await store.count(of: FixPerson.self) { $0.address.city != "" && $0.pet.name != "x" && $0.scores["math"] != 1 && $0.pets.last.age != 0 } == 4)
+        #expect(try await store.count(of: FixPerson.self) { $0.pets.contains { $0.age > 1 } } == 2)
     }
 
     @Test
     func countOfAnEmptyStore() async throws {
         let store = try Store(schema: try Schema(FixPerson.self))
-        #expect(try await store.count(FixPerson.self) == 0)
-        #expect(try await store.count(FixPerson.self) { $0.age > 0 } == 0)
+        #expect(try await store.count(of: FixPerson.self) == 0)
+        #expect(try await store.count(of: FixPerson.self) { $0.age > 0 } == 0)
     }
 
     // MARK: - Exists
@@ -155,7 +155,7 @@ struct StoreQueryTests {
         #expect(try await store.delete(FixPerson.self) { $0.age < 20 } == 2)
         #expect(try await store.fetchAll(FixPerson.self).map(\.name) == ["Ann", "José"])
         #expect(try await store.delete(FixPerson.self) { $0.age < 20 } == 0)
-        #expect(try await store.count(FixPerson.self) == 2)
+        #expect(try await store.count(of: FixPerson.self) == 2)
     }
 
     @Test
@@ -178,7 +178,7 @@ struct StoreQueryTests {
     func theCountCanBeIgnored() async throws {
         let store = try await Fix.store()
         try await store.delete(FixPerson.self) { $0.name == "Ann" }
-        #expect(try await store.count(FixPerson.self) == 3)
+        #expect(try await store.count(of: FixPerson.self) == 3)
     }
 
     @Test
@@ -206,11 +206,11 @@ struct StoreQueryTests {
     @Test
     func valuesItHoldsAreDeleted() async throws {
         let store = try await owners()
-        #expect(try await store.count(FixAddress.self) == 2)
+        #expect(try await store.count(of: FixAddress.self) == 2)
         try await store.delete(QueryOwner.self) { $0.name == "Al" }
         #expect(try await store.fetchAll(FixAddress.self).map(\.city) == ["Oslo"])
         // but not Identifiable ones
-        #expect(try await store.count(QueryCar.self) == 5)
+        #expect(try await store.count(of: QueryCar.self) == 5)
     }
 
     @Test
@@ -223,8 +223,8 @@ struct StoreQueryTests {
             #expect(code(error) == "cannotDelete")
         }
         // not even the ones that could have been
-        #expect(try await store.count(QueryCar.self) == 5)
-        #expect(try await store.count(QueryOwner.self) == 2)
+        #expect(try await store.count(of: QueryCar.self) == 5)
+        #expect(try await store.count(of: QueryOwner.self) == 2)
 
         #expect(try await store.delete(QueryCar.self) { $0.wheels == 2 } == 1)
         try await store.delete(QueryOwner.self) { $0.name == "Al" }
@@ -239,7 +239,7 @@ struct StoreQueryTests {
             _ = try await store.rows("INSERT INTO Q_QueryCar (id, wheels) WITH RECURSIVE n(i) AS (SELECT \(start) UNION ALL SELECT i + 1 FROM n WHERE i < \(start + 4_999)) SELECT 'car' || i, i FROM n")
         }
         #expect(try await store.delete(QueryCar.self) { $0.wheels >= 10 } == 34_990)
-        #expect(try await store.count(QueryCar.self) == 10)
+        #expect(try await store.count(of: QueryCar.self) == 10)
     }
 
     @Test
@@ -251,7 +251,7 @@ struct StoreQueryTests {
         } catch {
             #expect(code(error) == "unknownKeyPath")
         }
-        #expect(try await store.count(FixPerson.self) == 4)
+        #expect(try await store.count(of: FixPerson.self) == 4)
     }
 
     // MARK: - Delete all
@@ -291,7 +291,7 @@ struct StoreQueryTests {
         let entry = Matcher<QueryEntry, QueryEntry>()
         #expect(try await store.deleteAll(matching: entry.text == "a") == 1)
         try await store.deleteAll(QueryEntry.self, matching: entry.text == "b")
-        #expect(try await store.count(QueryEntry.self) == 0)
+        #expect(try await store.count(of: QueryEntry.self) == 0)
     }
 
     @Test
@@ -302,7 +302,7 @@ struct StoreQueryTests {
         #expect(try await store.deleteAll(QueryEntry.self) { $0 == QueryEntry(text: "a") } == 2)
         #expect(try await store.fetchAll(QueryEntry.self) == [full])
         #expect(try await store.deleteAll(QueryEntry.self) { $0 == full } == 1)
-        #expect(try await store.count(QueryEntry.self) == 0)
+        #expect(try await store.count(of: QueryEntry.self) == 0)
     }
 
     @Test
@@ -330,7 +330,7 @@ struct StoreQueryTests {
         // one that's stored on its own can be
         try await store.save(FixAddress(city: "Bern"))
         #expect(try await store.deleteAll(FixAddress.self) { $0.referrers(\QueryOwner.address).isEmpty } == 1)
-        #expect(try await store.count(FixAddress.self) == 2)
+        #expect(try await store.count(of: FixAddress.self) == 2)
     }
 
     @Test
@@ -346,7 +346,7 @@ struct StoreQueryTests {
     @Test
     func typesMustBeStored() async throws {
         let store = try await Fix.store()
-        await expectNotInSchema { () throws(StoreError) in _ = try await store.count(QueryCar.self) }
+        await expectNotInSchema { () throws(StoreError) in _ = try await store.count(of: QueryCar.self) }
         await expectNotInSchema { () throws(StoreError) in _ = try await store.exists(QueryCar.self) { $0.wheels == 4 } }
         await expectNotInSchema { () throws(StoreError) in _ = try await store.first(QueryCar.self) }
         await expectNotInSchema { () throws(StoreError) in _ = try await store.delete(QueryCar.self) { $0.wheels == 4 } }
@@ -360,7 +360,7 @@ struct StoreQueryTests {
         var name = "Ann"
         func count(_ store: Store) async throws -> Array<Int> {
             let first = try await store.first(FixPerson.self, where: { $0.name == name })
-            let count = try await store.count(FixPerson.self) { $0.name == name }
+            let count = try await store.count(of: FixPerson.self) { $0.name == name }
             let exists = try await store.exists(FixPerson.self) { $0.name == name }
             let deleted = try await store.delete(FixPerson.self) { $0.name == name }
             let deletedAll = try await store.deleteAll(FixPerson.self) { $0.name == name }

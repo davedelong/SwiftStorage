@@ -139,17 +139,17 @@ extension Store {
     /// ```swift
     /// try await store.count(Person.self) { $0.age >= 18 }
     /// ```
-    nonisolated(nonsending) public func count<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
+    nonisolated(nonsending) public func count<T>(of type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
         let built = Filter(filter)
-        return try await count(type, matching: built)
+        return try await count(of: type, matching: built)
     }
-    nonisolated(nonsending) public func count<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Int {
+    nonisolated(nonsending) public func count<T>(of type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Int {
         let built = Filter<T> { Filter(filter($0)) }
-        return try await count(type, matching: built)
+        return try await count(of: type, matching: built)
     }
 
     /// The number of stored values of `type`, or of just the ones `filter` matches.
-    public func count<T>(_ type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) throws(StoreError) -> Int {
+    public func count<T>(of type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) throws(StoreError) -> Int {
         let compiled = try FilterCompiler.compile(filter, schema: schema)
         let select = Select(selectCore: .select(resultColumns: [.expression(expression: .function("count", .star, nil, nil))],
                                                 source: .from(from: compiled.from, where: compiled.condition)))
