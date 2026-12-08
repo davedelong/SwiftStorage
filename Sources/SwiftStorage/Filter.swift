@@ -103,6 +103,8 @@ internal indirect enum FilterNode: Sendable {
     case matches(FilterOperand, FilterRegex)
     /// Some or every element of the collection the operand names matches the node, whose paths may start at `element`.
     case quantified(FilterOperand, Quantifier, FilterNode, element: FilterRoot? = nil)
+    /// A condition written in SQL.
+    case sql(FilterSQL)
     case and(Array<FilterNode>)
     case or(Array<FilterNode>)
     case not(FilterNode)
@@ -123,6 +125,14 @@ internal indirect enum FilterNode: Sendable {
             case .quantified(let collection, _, _, _): return collection.outermostRoots
             case .and(let nodes), .or(let nodes): return nodes.reduce(into: []) { $0.formUnion($1.outermostRoots) }
             case .not(let node): return node.outermostRoots
+            case .sql(let sql):
+                return sql.pieces.reduce(into: []) { roots, piece in
+                    switch piece {
+                        case .text, .list: break
+                        case .operand(let operand): roots.formUnion(operand.outermostRoots)
+                        case .filter(let node): roots.formUnion(node.outermostRoots)
+                    }
+                }
         }
     }
 

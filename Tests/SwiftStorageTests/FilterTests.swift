@@ -892,6 +892,7 @@ struct FilterTests {
             case .compare: return "cmp"
             case .member: return "in"
             case .matches: return "regex"
+            case .sql: return "sql"
             case .and(let nodes): return "and(" + nodes.map(shape).joined(separator: ", ") + ")"
             case .or(let nodes): return "or(" + nodes.map(shape).joined(separator: ", ") + ")"
             case .not(let inner): return "not(" + shape(inner) + ")"
