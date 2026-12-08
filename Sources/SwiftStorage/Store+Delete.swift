@@ -37,17 +37,17 @@ extension Store {
     /// ```
     @discardableResult
     nonisolated(nonsending) public func delete<T: Identifiable>(_ type: T.Type, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
-        let built = Filter(filter)
-        return try await deleteValues(matching: built)
+        let built = Fetch(type, where: filter)
+        return try await deleteValues(built)
     }
     @discardableResult
     nonisolated(nonsending) public func delete<T: Identifiable>(_ type: T.Type, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Int {
-        let built = Filter<T> { Filter(filter($0)) }
-        return try await deleteValues(matching: built)
+        let built = Fetch(type, where: filter)
+        return try await deleteValues(built)
     }
     @discardableResult
     nonisolated(nonsending) public func delete<T: Identifiable>(_ type: T.Type = T.self, matching filter: Filter<T>) async throws(StoreError) -> Int {
-        try await deleteValues(matching: filter)
+        try await deleteValues(Fetch(matching: filter))
     }
 
     /// Deletes every stored value of `type`, whether or not it's `Identifiable`. Returns how many there were.
@@ -60,7 +60,7 @@ extension Store {
     /// another stored value requires throws, with nothing deleted.
     @discardableResult
     public func deleteAll<T>(_ type: T.Type) throws(StoreError) -> Int {
-        try deleteValues(matching: Filter<T>(and: []))
+        try deleteValues(Fetch(type))
     }
 
     /// Deletes every stored value of `type` that `filter` matches, whether or not it's `Identifiable`. Returns how many there were.
@@ -71,24 +71,35 @@ extension Store {
     /// ```
     @discardableResult
     nonisolated(nonsending) public func deleteAll<T>(_ type: T.Type, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
-        let built = Filter(filter)
-        return try await deleteValues(matching: built)
+        let built = Fetch(type, where: filter)
+        return try await deleteValues(built)
     }
     @discardableResult
     nonisolated(nonsending) public func deleteAll<T>(_ type: T.Type, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Int {
-        let built = Filter<T> { Filter(filter($0)) }
-        return try await deleteValues(matching: built)
+        let built = Fetch(type, where: filter)
+        return try await deleteValues(built)
     }
     @discardableResult
     public func deleteAll<T>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> Int {
-        try deleteValues(matching: filter)
+        try deleteValues(Fetch(matching: filter))
+    }
+
+    /// Deletes the values that `fetch` asks for, whether or not they're `Identifiable`. Returns how many there were.
+    ///
+    /// ```swift
+    /// let oldest = Fetch(LogEntry.self, sort: { $0.date.ascending() }, limit: 100)
+    /// try await store.deleteAll(oldest)
+    /// ```
+    @discardableResult
+    public func deleteAll<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
+        try deleteValues(fetch)
     }
 
     // T isn't constrained, even for `delete`: an Identifiable conformance might be isolated to the caller's actor, which would
     // keep it from being used on this one
-    private func deleteValues<T>(matching filter: Filter<T>) throws(StoreError) -> Int {
+    private func deleteValues<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
         guard let table = schema.directTable(for: TypeDescriptor.for(T.self).id) else { throw .typeNotPartOfSchema(T.self) }
-        let select = try idSelect(filter)
+        let select = try idSelect(fetch)
 
         do {
             return try connection.transaction { executor in

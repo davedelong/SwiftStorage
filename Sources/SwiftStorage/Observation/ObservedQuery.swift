@@ -26,26 +26,35 @@ public final class ObservedQuery<T> {
     /// Why the last attempt to get results failed. `values` are the ones from before that.
     public private(set) var error: StoreError?
 
-    /// Which values it finds.
+    /// Which values it finds, and in what order.
     ///
-    /// Like the other things that can be changed about a query, its old values stay until it has new ones.
-    public var filter: Filter<T> {
+    /// If this changes, the old values stay until there are new ones.
+    public var fetch: Fetch<T> {
         didSet { restart() }
+    }
+
+    /// Which values it finds.
+    public var filter: Filter<T> {
+        get { fetch.filter }
+        set { fetch.filter = newValue }
     }
 
     /// What the values are sorted by.
     public var sort: Array<Sort<T>> {
-        didSet { restart() }
+        get { fetch.sort }
+        set { fetch.sort = newValue }
     }
 
     /// The most values it finds; nil for no limit.
     public var limit: Int? {
-        didSet { if limit != oldValue { restart() } }
+        get { fetch.limit }
+        set { if newValue != fetch.limit { fetch.limit = newValue } }
     }
 
     /// How many values it skips first.
     public var offset: Int {
-        didSet { if offset != oldValue { restart() } }
+        get { fetch.offset }
+        set { if newValue != fetch.offset { fetch.offset = newValue } }
     }
 
     @ObservationIgnored private let store: Store
@@ -53,12 +62,9 @@ public final class ObservedQuery<T> {
     @ObservationIgnored private weak let owner: (any Actor)?
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    internal init(_ request: ObservedRequest<T>, in store: Store, owner: isolated any Actor) {
+    internal init(_ fetch: Fetch<T>, in store: Store, owner: isolated any Actor) {
         self.values = ObservedValues(results: LiveResults(LiveRows(.for(T.self), schema: store.schema)))
-        self.filter = request.filter
-        self.sort = request.sort
-        self.limit = request.limit
-        self.offset = request.offset
+        self.fetch = fetch
         self.store = store
         self.owner = owner
         restart()
@@ -75,12 +81,12 @@ public final class ObservedQuery<T> {
     /// people.setFilter { $0.lastName.hasPrefix(search) }
     /// ```
     public func setFilter(_ filter: (Matcher<T, T>) -> Filter<T>) {
-        self.filter = Filter(filter)
+        fetch.setFilter(filter)
     }
 
     /// Finds values whose Bool property is true.
     public func setFilter(_ filter: (Matcher<T, T>) -> Matcher<T, Bool>) {
-        self.filter = Filter { Filter(filter($0)) }
+        fetch.setFilter(filter)
     }
 
     /// Sorts the values differently.
@@ -89,18 +95,14 @@ public final class ObservedQuery<T> {
     /// people.setSort { $0.lastName.ascending(); $0.age.descending() }
     /// ```
     public func setSort(@SortBuilder<T> _ sort: (Matcher<T, T>) -> Array<Sort<T>>) {
-        self.sort = Sort.sorts(sort)
+        fetch.setSort(sort)
     }
 
     private func restart() {
-        precondition(limit ?? 0 >= 0, "A limit can't be negative")
-        precondition(offset >= 0, "An offset can't be negative")
-
         task?.cancel()
-        let request = ObservedRequest(filter: filter, sort: sort, limit: limit, offset: offset)
         let subscriber = ObservedQuerySubscriber(owner: owner, query: self, latest: isLoaded ? values.results.rows : nil)
-        task = Task { [store] in
-            await store.run(request, for: subscriber)
+        task = Task { [store, fetch] in
+            await store.run(fetch, for: subscriber)
         }
     }
 
@@ -119,14 +121,6 @@ public final class ObservedQuery<T> {
                 self.error = error
         }
     }
-}
-
-/// What a live query asks for.
-internal struct ObservedRequest<T>: Sendable {
-    var filter: Filter<T>
-    var sort: Array<Sort<T>>
-    var limit: Int?
-    var offset: Int
 }
 
 /// Gives a query its results, without keeping the query or its actor alive.

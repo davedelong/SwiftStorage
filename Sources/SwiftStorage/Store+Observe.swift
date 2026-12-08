@@ -22,7 +22,7 @@ extension Store {
                               limit: Int? = nil,
                               offset: Int = 0,
                               isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
-        observe(type, matching: Filter(and: []), sort: Sort.sorts(sort), limit: limit, offset: offset, isolation: isolation)
+        observe(Fetch(type, sort: sort, limit: limit, offset: offset), isolation: isolation)
     }
 
     /// The stored values of `type` that `filter` matches, kept up to date as the store changes.
@@ -39,7 +39,7 @@ extension Store {
                            offset: Int = 0,
                            isolation: isolated any Actor = #isolation,
                            where filter: (Matcher<T, T>) -> Filter<T>) -> ObservedQuery<T> {
-        observe(type, matching: Filter(filter), sort: Sort.sorts(sort), limit: limit, offset: offset, isolation: isolation)
+        observe(Fetch(type, sort: sort, limit: limit, offset: offset, where: filter), isolation: isolation)
     }
 
     /// The stored values of `type` whose Bool property is true, kept up to date as the store changes.
@@ -53,7 +53,7 @@ extension Store {
                            offset: Int = 0,
                            isolation: isolated any Actor = #isolation,
                            where filter: (Matcher<T, T>) -> Matcher<T, Bool>) -> ObservedQuery<T> {
-        observe(type, matching: Filter { Filter(filter($0)) }, sort: Sort.sorts(sort), limit: limit, offset: offset, isolation: isolation)
+        observe(Fetch(type, sort: sort, limit: limit, offset: offset, where: filter), isolation: isolation)
     }
 
     /// The stored values of `type` that `filter` matches, kept up to date as the store changes.
@@ -63,19 +63,29 @@ extension Store {
                            limit: Int? = nil,
                            offset: Int = 0,
                            isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
-        ObservedQuery(ObservedRequest(filter: filter, sort: sort, limit: limit, offset: offset), in: self, owner: isolation)
+        observe(Fetch(type, matching: filter, sort: sort, limit: limit, offset: offset), isolation: isolation)
+    }
+
+    /// The stored values that `fetch` asks for, kept up to date as the store changes.
+    ///
+    /// ```swift
+    /// let adults = Fetch(Person.self, sort: { $0.lastName.ascending() }) { $0.age >= 18 }
+    /// let people = store.observe(adults)
+    /// ```
+    public func observe<T>(_ fetch: Fetch<T>, isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
+        ObservedQuery(fetch, in: self, owner: isolation)
     }
 
     // MARK: - Running
 
     /// Runs a live query, and again after each change that could affect it, until its task is cancelled or it's gone.
-    internal nonisolated func run<T>(_ request: ObservedRequest<T>, for subscriber: ObservedQuerySubscriber<T>) async {
+    internal nonisolated func run<T>(_ fetch: Fetch<T>, for subscriber: ObservedQuerySubscriber<T>) async {
         // it's easy to change several things at once, when only the last change matters
         guard Task.isCancelled == false else { return }
 
         let query: PreparedLiveQuery
         do {
-            query = try await prepare(request)
+            query = try await prepare(fetch)
         } catch {
             // no change to the store would help
             _ = await subscriber.deliver(.failure(error))
@@ -95,9 +105,9 @@ extension Store {
         return await subscriber.deliver(result) ? version : nil
     }
 
-    private func prepare<T>(_ request: ObservedRequest<T>) throws(StoreError) -> PreparedLiveQuery {
+    private func prepare<T>(_ fetch: Fetch<T>) throws(StoreError) -> PreparedLiveQuery {
         let type = TypeDescriptor.for(T.self)
-        let select = try idSelect(request.filter, sort: request.sort, limit: request.limit, offset: request.offset)
+        let select = try idSelect(fetch)
         do {
             let tables = try connection.tablesRead(by: select.sql).union(schema.tables(holding: type))
             return PreparedLiveQuery(type: type, sql: select.sql, bindings: select.bindings, tables: tables)

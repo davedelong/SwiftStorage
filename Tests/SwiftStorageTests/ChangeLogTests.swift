@@ -34,7 +34,7 @@ extension Store {
     }
 
     func tablesRead<T>(_ filter: Filter<T>, sort: Array<Sort<T>> = []) throws -> Set<Name<Table>> {
-        try connection.tablesRead(by: idSelect(filter, sort: sort).sql)
+        try connection.tablesRead(by: idSelect(Fetch(matching: filter, sort: sort)).sql)
     }
 }
 

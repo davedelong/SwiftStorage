@@ -41,8 +41,8 @@ extension Store {
     /// Ties are in the same order as `fetchAll(_:)`.
     nonisolated(nonsending) public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
                                                     limit: Int? = nil, offset: Int = 0) async throws(StoreError) -> sending Array<T> {
-        let sorts = Sort.sorts(sort)
-        return try await fetch(type, matching: Filter(and: []), sort: sorts, limit: limit, offset: offset)
+        let built = Fetch(type, sort: sort, limit: limit, offset: offset)
+        return try await fetch(built)
     }
 
     /// The stored values of `type` that `filter` matches, in the same order as `fetchAll(_:)` unless they're sorted.
@@ -64,9 +64,8 @@ extension Store {
     nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
                                                  limit: Int? = nil, offset: Int = 0,
                                                  where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
-        let built = Filter(filter)
-        let sorts = Sort.sorts(sort)
-        return try await fetch(type, matching: built, sort: sorts, limit: limit, offset: offset)
+        let built = Fetch(type, sort: sort, limit: limit, offset: offset, where: filter)
+        return try await fetch(built)
     }
 
     /// The stored values of `type` whose Bool property is true.
@@ -77,16 +76,25 @@ extension Store {
     nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
                                                  limit: Int? = nil, offset: Int = 0,
                                                  where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> sending Array<T> {
-        let built = Filter<T> { Filter(filter($0)) }
-        let sorts = Sort.sorts(sort)
-        return try await fetch(type, matching: built, sort: sorts, limit: limit, offset: offset)
+        let built = Fetch(type, sort: sort, limit: limit, offset: offset, where: filter)
+        return try await fetch(built)
     }
 
     /// The stored values of `type` that `filter` matches.
     public func fetch<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = [],
                          limit: Int? = nil, offset: Int = 0) throws(StoreError) -> sending Array<T> {
-        let descriptor = TypeDescriptor.for(type)
-        let select = try idSelect(filter, sort: sort, limit: limit, offset: offset)
+        try fetch(Fetch(type, matching: filter, sort: sort, limit: limit, offset: offset))
+    }
+
+    /// The stored values that `fetch` asks for.
+    ///
+    /// ```swift
+    /// let adults = Fetch(Person.self, sort: { $0.lastName.ascending() }) { $0.age >= 18 }
+    /// try await store.fetch(adults)
+    /// ```
+    public func fetch<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending Array<T> {
+        let descriptor = TypeDescriptor.for(T.self)
+        let select = try idSelect(fetch)
 
         do {
             let values = try connection.transaction(deferred: true) { executor in
@@ -108,8 +116,8 @@ extension Store {
     /// let newest = try await store.first(Post.self) { $0.created.descending() }
     /// ```
     nonisolated(nonsending) public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] }) async throws(StoreError) -> sending T? {
-        let sorts = Sort.sorts(sort)
-        return try await first(type, matching: Filter(and: []), sort: sorts)
+        let built = Fetch(type, sort: sort)
+        return try await first(built)
     }
 
     /// The first stored value of `type` that `filter` matches, in the order given by `sort`; nil if it doesn't match any.
@@ -119,18 +127,23 @@ extension Store {
     /// ```
     nonisolated(nonsending) public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
                                                  where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> sending T? {
-        let built = Filter(filter)
-        let sorts = Sort.sorts(sort)
-        return try await first(type, matching: built, sort: sorts)
+        let built = Fetch(type, sort: sort, where: filter)
+        return try await first(built)
     }
     nonisolated(nonsending) public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
                                                  where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> sending T? {
-        let built = Filter<T> { Filter(filter($0)) }
-        let sorts = Sort.sorts(sort)
-        return try await first(type, matching: built, sort: sorts)
+        let built = Fetch(type, sort: sort, where: filter)
+        return try await first(built)
     }
     public func first<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = []) throws(StoreError) -> sending T? {
-        nonisolated(unsafe) let first = try fetch(type, matching: filter, sort: sort, limit: 1).first
+        try first(Fetch(type, matching: filter, sort: sort))
+    }
+
+    /// The first of the stored values that `fetch` asks for; nil if there aren't any.
+    public func first<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending T? {
+        var one = fetch
+        one.limit = min(fetch.limit ?? 1, 1)
+        nonisolated(unsafe) let first = try self.fetch(one).first
         return first
     }
 
@@ -161,6 +174,12 @@ extension Store {
         }
     }
 
+    /// The number of values that fetching `fetch` would return, without fetching them.
+    public func count<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
+        let matching = try count(of: T.self, matching: fetch.filter)
+        return min(max(0, matching - fetch.offset), fetch.limit ?? .max)
+    }
+
     /// Whether `filter` matches any stored value of `type`.
     ///
     /// ```swift
@@ -188,13 +207,17 @@ extension Store {
         }
     }
 
-    /// Selects the ids of the values `filter` matches.
-    internal func idSelect<T>(_ filter: Filter<T>, sort: Array<Sort<T>> = [], limit: Int? = nil, offset: Int = 0) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
-        precondition(limit ?? 0 >= 0, "A limit can't be negative")
-        precondition(offset >= 0, "An offset can't be negative")
+    /// Whether fetching `fetch` would return any values.
+    public func exists<T>(_ fetch: Fetch<T>) throws(StoreError) -> Bool {
+        // without an offset, there's no need to count them
+        if fetch.offset == 0 && fetch.limit != 0 { return try exists(T.self, matching: fetch.filter) }
+        return try count(fetch) > 0
+    }
 
+    /// Selects the ids of the values that `fetch` asks for.
+    internal func idSelect<T>(_ fetch: Fetch<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
         guard let table = schema.directTable(for: TypeDescriptor.for(T.self).id) else { throw .typeNotPartOfSchema(T.self) }
-        let compiled = try FilterCompiler.compile(filter, sort: sort, schema: schema)
+        let compiled = try FilterCompiler.compile(fetch.filter, sort: fetch.sort, schema: schema)
         var bindings = compiled.bindings
         func bind(_ value: Int) -> SQLiteSyntax.Expression {
             bindings.append(.integer(Int64(value)))
@@ -204,9 +227,9 @@ extension Store {
         var select = Select(selectCore: .select(resultColumns: [.expression(expression: .columnName(nil, table.tableName, "id"))],
                                                 source: .from(from: compiled.from, where: compiled.condition)))
         select.orderBy = OrderBy(terms: List(compiled.orderBy + [OrderingTerm(expression: .columnName(nil, table.tableName, "rowid"))]))
-        if limit != nil || offset > 0 {
+        if fetch.limit != nil || fetch.offset > 0 {
             // there's no OFFSET without a LIMIT; a negative one is no limit
-            select.limit = Limit(limit: bind(limit ?? -1), offset: offset > 0 ? .offset(bind(offset)) : nil)
+            select.limit = Limit(limit: bind(fetch.limit ?? -1), offset: fetch.offset > 0 ? .offset(bind(fetch.offset)) : nil)
         }
         do {
             return (try select.sql(), bindings)
