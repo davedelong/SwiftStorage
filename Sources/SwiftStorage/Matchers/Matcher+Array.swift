@@ -10,6 +10,10 @@ extension Matcher {
     /// Matches values whose array has this element.
     public func contains<E>(_ element: E) -> Filter<T> where V == Array<E> { containing(element) }
 
+    /// Matches values whose array has the value of another property, as in `$0.tags.contains($0.favoriteTag)`. A nil is never an element.
+    public func contains<U, E>(_ element: Matcher<U, E>) -> Filter<T> where V == Array<E> { containing(element) }
+    public func contains<U, E>(_ element: Matcher<U, E?>) -> Filter<T> where V == Array<E> { containing(element) }
+
     /// Matches values whose array has an element matching `predicate`; an empty array never matches.
     ///
     /// ```swift

@@ -895,8 +895,8 @@ struct FilterTests {
             case .and(let nodes): return "and(" + nodes.map(shape).joined(separator: ", ") + ")"
             case .or(let nodes): return "or(" + nodes.map(shape).joined(separator: ", ") + ")"
             case .not(let inner): return "not(" + shape(inner) + ")"
-            case .quantified(_, .any, let inner): return "any(" + shape(inner) + ")"
-            case .quantified(_, .all, let inner): return "all(" + shape(inner) + ")"
+            case .quantified(_, .any, let inner, _): return "any(" + shape(inner) + ")"
+            case .quantified(_, .all, let inner, _): return "all(" + shape(inner) + ")"
         }
     }
 

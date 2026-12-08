@@ -68,12 +68,12 @@ extension Matcher where V == String {
     public func hasPrefix(_ prefix: String) -> Filter<T> { Filter(.compare(.init(self), .hasPrefix, .init(prefix))) }
     public func hasSuffix(_ suffix: String) -> Filter<T> { Filter(.compare(.init(self), .hasSuffix, .init(suffix))) }
 
-    // the same, against another property
+    // the same, against another property, of the same value or an enclosing one
 
     /// Whether the text contains another property's, as in `$0.email.contains($0.username)`.
-    public func contains(_ other: Self) -> Filter<T> { Filter(.compare(.init(self), .contains, .init(other))) }
-    public func hasPrefix(_ prefix: Self) -> Filter<T> { Filter(.compare(.init(self), .hasPrefix, .init(prefix))) }
-    public func hasSuffix(_ suffix: Self) -> Filter<T> { Filter(.compare(.init(self), .hasSuffix, .init(suffix))) }
+    public func contains<U>(_ other: Matcher<U, String>) -> Filter<T> { Filter(.compare(.init(self), .contains, .init(other))) }
+    public func hasPrefix<U>(_ prefix: Matcher<U, String>) -> Filter<T> { Filter(.compare(.init(self), .hasPrefix, .init(prefix))) }
+    public func hasSuffix<U>(_ suffix: Matcher<U, String>) -> Filter<T> { Filter(.compare(.init(self), .hasSuffix, .init(suffix))) }
 
     // Regexes match as they do on a String. SQLite calls back into Swift for each row it tests, so no index can help.
 

@@ -162,7 +162,7 @@ struct RelationshipFilterTests {
     @Test
     func containsWhereCapturesTheElementFilter() {
         let filter = Matcher<RelPerson, RelPerson>().pets.contains { $0.age > 3 }
-        guard case .quantified(.path(let path), .any, .compare(.path(let inner), .greater, .value(.integer(3)))) = filter.node else {
+        guard case .quantified(.path(let path), .any, .compare(.path(let inner), .greater, .value(.integer(3))), _) = filter.node else {
             Issue.record("got \(filter.node)"); return
         }
         #expect(path.keyPaths == [\RelPerson.pets])
@@ -172,7 +172,7 @@ struct RelationshipFilterTests {
     @Test
     func containsElementComparesTheElementItself() {
         let filter = Matcher<RelPerson, RelPerson>().tags.contains("swift")
-        guard case .quantified(.path, .any, .compare(.path(let inner), .equal, .value(.text("swift")))) = filter.node else {
+        guard case .quantified(.path, .any, .compare(.path(let inner), .equal, .value(.text("swift"))), _) = filter.node else {
             Issue.record("got \(filter.node)"); return
         }
         #expect(inner.isEmpty)
@@ -181,7 +181,7 @@ struct RelationshipFilterTests {
     @Test
     func allSatisfyCapturesAll() {
         let filter = Matcher<RelPerson, RelPerson>().moods.allSatisfy { $0 == .calm }
-        guard case .quantified(_, .all, _) = filter.node else { Issue.record("got \(filter.node)"); return }
+        guard case .quantified(_, .all, _, _) = filter.node else { Issue.record("got \(filter.node)"); return }
     }
 
     @Test

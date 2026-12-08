@@ -6,14 +6,24 @@
 //
 
 import Foundation
+import Synchronization
 
 /// A condition on values of `T`, built from `Matcher`s and evaluated by the database.
 public struct Filter<T>: Sendable {
 
     internal var node: FilterNode
+    /// What the closure that built the filter calls the value being filtered, if a closure built it.
+    internal var root: FilterRoot? = nil
 
     internal init(_ node: FilterNode) {
         self.node = node
+    }
+
+    /// The filter `build` returns for a value of `T`.
+    internal init(_ build: (Matcher<T, T>) -> Filter<T>) {
+        let root = Matcher<T, T>()
+        self = build(root)
+        self.root = root.root
     }
     
     public static prefix func ! (rhs: Self) -> Self { rhs.negated() }
@@ -34,6 +44,21 @@ public struct Filter<T>: Sendable {
         self.node = .or(or.map(\.node))
     }
     
+    /// A filter on the value of an enclosing closure, for use in a nested one.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self) { person in
+    ///     person.pets.contains { pet in pet.age > 10 || Filter(person.isAdmin) }
+    /// }
+    /// ```
+    public init<U>(_ outer: Filter<U>) {
+        self.node = outer.node
+    }
+
+    public init<U>(_ outer: Matcher<U, Bool>) {
+        self.init(Filter<U>(outer))
+    }
+
     public mutating func and(_ other: Self) {
         if case .and(let array) = node {
             node = .and(array + [other.node])
@@ -76,8 +101,8 @@ internal indirect enum FilterNode: Sendable {
     case member(FilterOperand, Array<FilterOperand>)
     /// The operand's text matches the regex.
     case matches(FilterOperand, FilterRegex)
-    /// Some or every element of the collection the operand names matches the node, whose paths start at the element.
-    case quantified(FilterOperand, Quantifier, FilterNode)
+    /// Some or every element of the collection the operand names matches the node, whose paths may start at `element`.
+    case quantified(FilterOperand, Quantifier, FilterNode, element: FilterRoot? = nil)
     case and(Array<FilterNode>)
     case or(Array<FilterNode>)
     case not(FilterNode)
@@ -115,15 +140,60 @@ internal enum PathComponent: Sendable {
     case key(FilterOperand)
 }
 
-extension Array where Element == PathComponent {
+/// The value a path starts from: the one being filtered, or an element of one of its collections.
+///
+/// Every `Matcher()` is a different root, so a path written in a nested closure can start at the value of an enclosing one,
+/// even when both have the same type.
+internal struct FilterRoot: Hashable, Sendable {
+
+    private static let nextID = Atomic<UInt64>(0)
+
+    let id: UInt64
+    let type: TypeDescriptor
+
+    init(_ type: any Any.Type) {
+        self.id = FilterRoot.nextID.wrappingAdd(1, ordering: .relaxed).newValue
+        self.type = TypeDescriptor.for(type)
+    }
+}
+
+/// Steps followed from a root. No root means the innermost value: the element being tested, or the one being filtered.
+internal struct FilterPath: Sendable, RandomAccessCollection, ExpressibleByArrayLiteral {
+
+    var root: FilterRoot?
+    var components: Array<PathComponent>
+
+    init(root: FilterRoot? = nil, _ components: Array<PathComponent>) {
+        self.root = root
+        self.components = components
+    }
+
+    init(arrayLiteral elements: PathComponent...) {
+        self.init(elements)
+    }
+
+    var startIndex: Int { components.startIndex }
+    var endIndex: Int { components.endIndex }
+    subscript(position: Int) -> PathComponent { components[position] }
+
+    func appending(_ component: PathComponent) -> FilterPath {
+        FilterPath(root: root, components + [component])
+    }
+
+    /// The same path without its last `count` steps.
+    func dropping(last count: Int) -> FilterPath {
+        FilterPath(root: root, Array(components.dropLast(count)))
+    }
+
+    /// The properties followed, leaving out dictionary keys.
     var keyPaths: Array<AnyKeyPath> {
-        compactMap { if case .property(let keyPath) = $0 { return keyPath } else { return nil } }
+        components.compactMap { if case .property(let keyPath) = $0 { return keyPath } else { return nil } }
     }
 }
 
 internal indirect enum FilterOperand: Sendable {
-    /// Steps followed from the filter's root, or from a collection's element; empty is the root itself.
-    case path(Array<PathComponent>)
+    /// Steps followed from the value being filtered, or from a collection's element; empty is that value itself.
+    case path(FilterPath)
     // encoded when the filter is written, exactly as saving would encode it
     case value(SQLiteValue)
     /// A value that has no stored form; compiling the filter throws.

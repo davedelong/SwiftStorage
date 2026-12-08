@@ -127,7 +127,7 @@ public actor Store {
     /// Comparisons follow Swift: `nil == nil` matches, `nil != 5` matches, a nil relationship's properties are nil,
     /// and string matching is case-sensitive.
     nonisolated public func fetch<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
-        let built = filter(Matcher())
+        let built = Filter(filter)
         return try await fetch(type, matching: built)
     }
 
@@ -137,7 +137,7 @@ public actor Store {
     /// try await store.fetch(Person.self) { $0.isActive }
     /// ```
     nonisolated public func fetch<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> sending Array<T> {
-        let built = Filter(filter(Matcher()))
+        let built = Filter<T> { Filter(filter($0)) }
         return try await fetch(type, matching: built)
     }
 

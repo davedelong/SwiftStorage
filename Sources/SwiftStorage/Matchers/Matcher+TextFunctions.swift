@@ -21,11 +21,11 @@ extension Matcher where V == String {
     /// try await store.fetch(Person.self) { $0.name.localizedStandardContains("jose") }   // finds José
     /// ```
     public func localizedStandardContains(_ other: String) -> Filter<T> { test(FilterOperand(other)) { $0.localizedStandardContains($1) } }
-    public func localizedStandardContains(_ other: Self) -> Filter<T> { test(other.operand) { $0.localizedStandardContains($1) } }
+    public func localizedStandardContains<U>(_ other: Matcher<U, String>) -> Filter<T> { test(other.operand) { $0.localizedStandardContains($1) } }
 
     /// Whether the text contains `other`, ignoring case by the rules of the current locale.
     public func localizedCaseInsensitiveContains(_ other: String) -> Filter<T> { test(FilterOperand(other)) { $0.localizedCaseInsensitiveContains($1) } }
-    public func localizedCaseInsensitiveContains(_ other: Self) -> Filter<T> { test(other.operand) { $0.localizedCaseInsensitiveContains($1) } }
+    public func localizedCaseInsensitiveContains<U>(_ other: Matcher<U, String>) -> Filter<T> { test(other.operand) { $0.localizedCaseInsensitiveContains($1) } }
 
     // MARK: Comparing
 
@@ -35,19 +35,19 @@ extension Matcher where V == String {
     /// try await store.fetch(Person.self) { $0.email.caseInsensitiveCompare(address) == .orderedSame }
     /// ```
     public func caseInsensitiveCompare(_ other: String) -> Matcher<T, ComparisonResult> { ordering(FilterOperand(other)) { $0.caseInsensitiveCompare($1) } }
-    public func caseInsensitiveCompare(_ other: Self) -> Matcher<T, ComparisonResult> { ordering(other.operand) { $0.caseInsensitiveCompare($1) } }
+    public func caseInsensitiveCompare<U>(_ other: Matcher<U, String>) -> Matcher<T, ComparisonResult> { ordering(other.operand) { $0.caseInsensitiveCompare($1) } }
 
     /// How the text compares with `other`, by the rules of the current locale.
     public func localizedCompare(_ other: String) -> Matcher<T, ComparisonResult> { ordering(FilterOperand(other)) { $0.localizedCompare($1) } }
-    public func localizedCompare(_ other: Self) -> Matcher<T, ComparisonResult> { ordering(other.operand) { $0.localizedCompare($1) } }
+    public func localizedCompare<U>(_ other: Matcher<U, String>) -> Matcher<T, ComparisonResult> { ordering(other.operand) { $0.localizedCompare($1) } }
 
     /// How the text compares with `other`, ignoring case, by the rules of the current locale.
     public func localizedCaseInsensitiveCompare(_ other: String) -> Matcher<T, ComparisonResult> { ordering(FilterOperand(other)) { $0.localizedCaseInsensitiveCompare($1) } }
-    public func localizedCaseInsensitiveCompare(_ other: Self) -> Matcher<T, ComparisonResult> { ordering(other.operand) { $0.localizedCaseInsensitiveCompare($1) } }
+    public func localizedCaseInsensitiveCompare<U>(_ other: Matcher<U, String>) -> Matcher<T, ComparisonResult> { ordering(other.operand) { $0.localizedCaseInsensitiveCompare($1) } }
 
     /// How the text compares with `other`, the way the Finder sorts names.
     public func localizedStandardCompare(_ other: String) -> Matcher<T, ComparisonResult> { ordering(FilterOperand(other)) { $0.localizedStandardCompare($1) } }
-    public func localizedStandardCompare(_ other: Self) -> Matcher<T, ComparisonResult> { ordering(other.operand) { $0.localizedStandardCompare($1) } }
+    public func localizedStandardCompare<U>(_ other: Matcher<U, String>) -> Matcher<T, ComparisonResult> { ordering(other.operand) { $0.localizedStandardCompare($1) } }
 
     /// How the text compares with `other`, with any of the options `String.compare(_:options:range:locale:)` takes.
     ///
@@ -57,7 +57,7 @@ extension Matcher where V == String {
     public func compare(_ other: String, options: String.CompareOptions = [], locale: Locale? = nil) -> Matcher<T, ComparisonResult> {
         ordering(FilterOperand(other)) { $0.compare($1, options: options, locale: locale) }
     }
-    public func compare(_ other: Self, options: String.CompareOptions = [], locale: Locale? = nil) -> Matcher<T, ComparisonResult> {
+    public func compare<U>(_ other: Matcher<U, String>, options: String.CompareOptions = [], locale: Locale? = nil) -> Matcher<T, ComparisonResult> {
         ordering(other.operand) { $0.compare($1, options: options, locale: locale) }
     }
 

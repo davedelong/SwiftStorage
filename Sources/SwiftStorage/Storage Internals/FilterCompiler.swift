@@ -45,13 +45,13 @@ internal struct FilterCompiler {
 
     static func compile<T>(_ filter: Filter<T>, schema: Schema) throws(StoreError) -> Compiled {
         var compiler = try FilterCompiler(schema: schema, root: TypeDescriptor.for(T.self))
-        return try compiler.compile(filter.node)
+        return try compiler.compile(filter.node, root: filter.root)
     }
 
-    mutating func compile(_ node: FilterNode) throws(StoreError) -> Compiled {
+    mutating func compile(_ node: FilterNode, root filterRoot: FilterRoot? = nil) throws(StoreError) -> Compiled {
         bindings = []
         aliasCount = 0
-        queries = [Query(root: Scope(type: root, alias: table.tableName))]
+        queries = [Query(root: Scope(type: root, alias: table.tableName, level: 0), filterRoot)]
         let condition = try expression(for: node)
         let query = queries.removeLast()
 
@@ -68,6 +68,8 @@ internal struct FilterCompiler {
     private struct Scope {
         let type: TypeDescriptor
         let alias: Name<Table>?
+        /// The query it's in, as an index into `queries`. Anything joined to it goes in that query too.
+        let level: Int
         /// A primitive element's value; it has no properties.
         var value: Expression? = nil
         /// Reached through an optional relationship, so its columns may all be `NULL`.
@@ -79,11 +81,31 @@ internal struct FilterCompiler {
     /// The `FROM` of one query level, and the relationships already joined into it.
     private struct Query {
         let root: Scope
+        /// What the filter calls this query's value.
+        var names: Set<FilterRoot>
         var joins = Array<Join.JoinsElement>()
         /// "scope alias.field" (or "scope alias.field[key]") → the join table's alias
         var joinRows = Dictionary<String, Name<Table>>()
         /// the join table's alias → the related type's scope
         var joinTargets = Dictionary<String, Scope>()
+
+        init(root: Scope, _ name: FilterRoot?) {
+            self.root = root
+            self.names = name.map { [$0] } ?? []
+        }
+    }
+
+    /// The value a path starts from, in this query or an enclosing one.
+    private mutating func scope(_ root: FilterRoot?) throws(StoreError) -> Scope {
+        guard let root else { return queries[queries.count - 1].root }
+        if let query = queries.last(where: { $0.names.contains(root) }) { return query.root }
+
+        // a filter built ahead of time, which applies to the nearest value of its type
+        guard let index = queries.lastIndex(where: { $0.root.type == root.type }) else {
+            throw .unsupportedKeyPath(root.type.rawType, field: "self", reason: "it isn't the value being filtered, or one of its elements")
+        }
+        queries[index].names.insert(root)
+        return queries[index].root
     }
 
     private mutating func nextAliases() -> (row: Name<Table>, target: Name<Table>) {
@@ -110,15 +132,15 @@ internal struct FilterCompiler {
     /// Joins the join table of a to-one relationship, once per query, and returns its alias.
     private mutating func joinRow(_ field: TypeDescriptor.Field, of scope: Scope) throws(StoreError) -> Name<Table> {
         let key = "\(scope.alias?.value ?? "").\(field.name)"
-        if let alias = queries[queries.count - 1].joinRows[key] { return alias }
+        if let alias = queries[scope.level].joinRows[key] { return alias }
 
         let table = try joinTable(for: field, of: scope)
         let alias = nextAliases().row
         let on = Expression.columnName(nil, alias, "owner") == scope.id
-        queries[queries.count - 1].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
+        queries[scope.level].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
                                                                   tableOrSubquery: aliased(table, as: alias),
                                                                   joinConstraint: .on(on)))
-        queries[queries.count - 1].joinRows[key] = alias
+        queries[scope.level].joinRows[key] = alias
         return alias
     }
 
@@ -131,38 +153,38 @@ internal struct FilterCompiler {
             default: throw .unsupportedKeyPath(scope.type.rawType, field: field.name, reason: "its keys can only be looked up by value")
         }
         let cacheKey = "\(scope.alias?.value ?? "").\(field.name)[\(value)]"
-        if let alias = queries[queries.count - 1].joinRows[cacheKey] { return alias }
+        if let alias = queries[scope.level].joinRows[cacheKey] { return alias }
 
         let table = try joinTable(for: field, of: scope)
         let alias = nextAliases().row
         let on = Expression.columnName(nil, alias, "owner") == scope.id && Expression.columnName(nil, alias, "key") == bind(value)
-        queries[queries.count - 1].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
+        queries[scope.level].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
                                                                   tableOrSubquery: aliased(table, as: alias),
                                                                   joinConstraint: .on(on)))
-        queries[queries.count - 1].joinRows[cacheKey] = alias
+        queries[scope.level].joinRows[cacheKey] = alias
         return alias
     }
 
     /// Joins the type a to-one relationship refers to, once per query, and returns its scope.
     private mutating func hop(_ field: TypeDescriptor.Field, from scope: Scope) throws(StoreError) -> Scope {
         let row = try joinRow(field, of: scope)
-        return try joinTarget(of: row, type: field.type.resolvedTypeDescriptor, canBeNull: scope.canBeNull || field.type.isOptional)
+        return try joinTarget(of: row, in: scope.level, type: field.type.resolvedTypeDescriptor, canBeNull: scope.canBeNull || field.type.isOptional)
     }
 
     /// Joins the stored value a join table row refers to, once per query, and returns its scope.
-    private mutating func joinTarget(of row: Name<Table>, type: TypeDescriptor, canBeNull: Bool) throws(StoreError) -> Scope {
-        if let target = queries[queries.count - 1].joinTargets[row.value] { return target }
+    private mutating func joinTarget(of row: Name<Table>, in level: Int, type: TypeDescriptor, canBeNull: Bool) throws(StoreError) -> Scope {
+        if let target = queries[level].joinTargets[row.value] { return target }
 
         guard let table = schema.directTable(for: type.id) else { throw .typeNotPartOfSchema(type.rawType) }
         // the target shares the row's number: j3 → t3
         let alias = Name<Table>("t" + row.value.dropFirst())
         let on = Expression.columnName(nil, alias, "id") == .columnName(nil, row, "value")
-        queries[queries.count - 1].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
+        queries[level].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
                                                                   tableOrSubquery: aliased(table, as: alias),
                                                                   joinConstraint: .on(on)))
 
-        let target = Scope(type: type, alias: alias, canBeNull: canBeNull)
-        queries[queries.count - 1].joinTargets[row.value] = target
+        let target = Scope(type: type, alias: alias, level: level, canBeNull: canBeNull)
+        queries[level].joinTargets[row.value] = target
         return target
     }
 
@@ -210,8 +232,8 @@ internal struct FilterCompiler {
                 let text = try operand(value).expression
                 return .regexp(text, negated: false, regexp: bind(.regex(regex)))
 
-            case .quantified(let collection, let quantifier, let inner):
-                return try quantified(collection, quantifier, inner)
+            case .quantified(let collection, let quantifier, let inner, let element):
+                return try quantified(collection, quantifier, inner, named: element)
         }
     }
 
@@ -233,11 +255,11 @@ internal struct FilterCompiler {
         switch operand {
             case .record(let type, let value):
                 return .record(type, value)
-            case .path(let components) where components.isEmpty:
-                let scope = queries[queries.count - 1].root
+            case .path(let path) where path.isEmpty:
+                let scope = try scope(path.root)
                 return scope.value == nil ? .element(scope) : nil
-            case .path(let components):
-                switch try resolve(components).related {
+            case .path(let path):
+                switch try resolve(path).related {
                     case .field(let owner, let field)?: return .related(owner: owner, field: field)
                     case .keyed(let owner, let field, let row)?: return .keyed(owner: owner, field: field, row: row)
                     case nil: return nil
@@ -290,8 +312,8 @@ internal struct FilterCompiler {
             case .related(let owner, let field):
                 let row = try joinRow(field, of: owner)
                 return (try hop(field, from: owner), .columnName(nil, row, "value"))
-            case .keyed(_, let field, let row):
-                return (try joinTarget(of: row, type: dictionaryValue(of: field), canBeNull: true), .columnName(nil, row, "value"))
+            case .keyed(let owner, let field, let row):
+                return (try joinTarget(of: row, in: owner.level, type: dictionaryValue(of: field), canBeNull: true), .columnName(nil, row, "value"))
             case .element(let scope):
                 return (scope, nil)
             case .record(let type, _):
@@ -448,26 +470,27 @@ internal struct FilterCompiler {
     }
 
     /// `EXISTS` for "some element matches"; `NOT EXISTS` an element that doesn't, for "every element matches".
-    private mutating func quantified(_ collection: FilterOperand, _ quantifier: Quantifier, _ inner: FilterNode) throws(StoreError) -> Expression {
-        guard case .path(let components) = collection, case .property(let last)? = components.last else {
+    private mutating func quantified(_ collection: FilterOperand, _ quantifier: Quantifier, _ inner: FilterNode,
+                                     named name: FilterRoot?) throws(StoreError) -> Expression {
+        guard case .path(let path) = collection, case .property(let last)? = path.last else {
             throw .unsupportedKeyPath(root.rawType, field: "\(collection)", reason: "only a stored collection can be searched")
         }
 
         // `keys` and `values` are properties of the dictionary, searched through its join table's columns
-        if components.count >= 2, case .property(let parent) = components[components.count - 2] {
-            let owner = try follow(components.dropLast(2))
+        if path.count >= 2, case .property(let parent) = path[path.count - 2] {
+            let owner = try follow(path.dropping(last: 2))
             let field = try self.field(parent, in: owner)
             if case .dictionary(let key, let value) = field.type.kind, let keyPaths = field.type.resolvedType as? any DictionaryType.Type {
-                if last == keyPaths.keysKeyPath { return try exists(quantifier, inner, in: field, of: owner, element: key, column: "key") }
-                if last == keyPaths.valuesKeyPath { return try exists(quantifier, inner, in: field, of: owner, element: value, column: "value") }
+                if last == keyPaths.keysKeyPath { return try exists(quantifier, inner, named: name, in: field, of: owner, element: key, column: "key") }
+                if last == keyPaths.valuesKeyPath { return try exists(quantifier, inner, named: name, in: field, of: owner, element: value, column: "value") }
             }
         }
 
-        let owner = try follow(components.dropLast())
+        let owner = try follow(path.dropping(last: 1))
         let field = try self.field(last, in: owner)
         switch field.type.kind {
             case .array(let element), .set(let element):
-                return try exists(quantifier, inner, in: field, of: owner, element: element, column: "value")
+                return try exists(quantifier, inner, named: name, in: field, of: owner, element: element, column: "value")
             case .dictionary:
                 throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "a dictionary is searched through its keys or values")
             default:
@@ -476,7 +499,7 @@ internal struct FilterCompiler {
     }
 
     /// Tests `inner` against the elements in `column` of the rows of `owner`'s collection `field`.
-    private mutating func exists(_ quantifier: Quantifier, _ inner: FilterNode, in field: TypeDescriptor.Field, of owner: Scope,
+    private mutating func exists(_ quantifier: Quantifier, _ inner: FilterNode, named name: FilterRoot?, in field: TypeDescriptor.Field, of owner: Scope,
                                  element: TypeDescriptor, column: Name<Column>) throws(StoreError) -> Expression {
         let table = try joinTable(for: field, of: owner)
         let aliases = nextAliases()
@@ -484,12 +507,12 @@ internal struct FilterCompiler {
         if element.isComposite {
             let type = element.resolvedTypeDescriptor
             guard let target = schema.directTable(for: type.id) else { throw .typeNotPartOfSchema(type.rawType) }
-            query = Query(root: Scope(type: type, alias: aliases.target))
+            query = Query(root: Scope(type: type, alias: aliases.target, level: queries.count), name)
             // every row refers to an element, so this join can be inner
             let on = Expression.columnName(nil, aliases.target, "id") == .columnName(nil, aliases.row, column)
             query.joins.append(Join.JoinsElement(joinOperator: .join, tableOrSubquery: aliased(target, as: aliases.target), joinConstraint: .on(on)))
         } else {
-            query = Query(root: Scope(type: element, alias: nil, value: .columnName(nil, aliases.row, column)))
+            query = Query(root: Scope(type: element, alias: nil, level: queries.count, value: .columnName(nil, aliases.row, column)), name)
         }
 
         queries.append(query)
@@ -531,8 +554,8 @@ internal struct FilterCompiler {
                 return ResolvedOperand(expression: bind(value), canBeNull: value == .null)
             case .unsupported(let type), .record(let type, _):
                 throw .unsupportedValue(type.rawType)
-            case .path(let components):
-                return try resolve(components)
+            case .path(let path):
+                return try resolve(path)
             case .coalesce(let value, let fallback):
                 let v = try self.operand(value)
                 let f = try self.operand(fallback)
@@ -560,8 +583,9 @@ internal struct FilterCompiler {
     }
 
     /// Follows every component as a to-one relationship or a dictionary's stored value, joining as it goes.
-    private mutating func follow(_ components: ArraySlice<PathComponent>) throws(StoreError) -> Scope {
-        var scope = queries[queries.count - 1].root
+    private mutating func follow(_ path: FilterPath) throws(StoreError) -> Scope {
+        var scope = try scope(path.root)
+        let components = path.components
         var index = components.startIndex
         while index < components.endIndex {
             guard case .property(let keyPath) = components[index] else {
@@ -574,7 +598,7 @@ internal struct FilterCompiler {
                     throw .unsupportedKeyPath(scope.type.rawType, field: field.name, reason: "\(value.name) is stored as a single value, so its properties can't be filtered on")
                 }
                 let row = try joinKeyed(field, of: scope, key: key)
-                scope = try joinTarget(of: row, type: value.resolvedTypeDescriptor, canBeNull: true)
+                scope = try joinTarget(of: row, in: scope.level, type: value.resolvedTypeDescriptor, canBeNull: true)
                 index = components.index(after: next)
                 continue
             }
@@ -590,19 +614,19 @@ internal struct FilterCompiler {
         return scope
     }
 
-    private mutating func resolve(_ components: Array<PathComponent>) throws(StoreError) -> ResolvedOperand {
-        guard let last = components.last else {
-            let scope = queries[queries.count - 1].root
+    private mutating func resolve(_ path: FilterPath) throws(StoreError) -> ResolvedOperand {
+        guard let last = path.last else {
+            let scope = try scope(path.root)
             if let value = scope.value { return ResolvedOperand(expression: value, canBeNull: false) }
             throw .unsupportedKeyPath(scope.type.rawType, field: "self", reason: "only a primitive element can be compared directly")
         }
 
         guard case .property(let lastKeyPath) = last else {
             // a dictionary's value for a key; nil when there's no row for it
-            guard components.count >= 2, case .property(let keyPath) = components[components.count - 2] else {
+            guard path.count >= 2, case .property(let keyPath) = path[path.count - 2] else {
                 throw .unsupportedKeyPath(root.rawType, field: "[key]", reason: "only a stored dictionary can be looked up by key")
             }
-            let owner = try follow(components.dropLast(2))
+            let owner = try follow(path.dropping(last: 2))
             let field = try self.field(keyPath, in: owner)
             guard case .key(let key) = last, case .dictionary(_, let value) = field.type.kind else {
                 throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "only a stored dictionary can be looked up by key")
@@ -616,13 +640,13 @@ internal struct FilterCompiler {
         }
 
         // `count` and `isEmpty` are properties of the collection, not of a stored type
-        if components.count >= 2, case .property(let parent) = components[components.count - 2] {
-            let owner = try follow(components.dropLast(2))
+        if path.count >= 2, case .property(let parent) = path[path.count - 2] {
+            let owner = try follow(path.dropping(last: 2))
             let field = try self.field(parent, in: owner)
             if field.type.isCollection { return try size(of: field, in: owner, keyPath: lastKeyPath) }
         }
 
-        let scope = try follow(components.dropLast())
+        let scope = try follow(path.dropping(last: 1))
         let field = try self.field(lastKeyPath, in: scope)
         let type = field.type
         if type.isCollection {

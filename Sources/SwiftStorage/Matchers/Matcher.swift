@@ -23,9 +23,15 @@ public struct Matcher<T, V>: Sendable {
         self.operand = operand
     }
 
+    /// The value the path starts from.
+    internal var root: FilterRoot? {
+        if case .path(let path) = operand { return path.root }
+        return nil
+    }
+
     /// The properties followed, leaving out dictionary keys.
     internal var path: Array<AnyKeyPath> {
-        if case .path(let components) = operand { return components.keyPaths }
+        if case .path(let path) = operand { return path.keyPaths }
         return []
     }
 
@@ -63,15 +69,15 @@ public struct Matcher<T, V>: Sendable {
 
     private func appending<X>(_ keyPath: AnyKeyPath) -> Matcher<T, X> {
         if let computed = FilterOperand.computed(keyPath, of: operand) { return Matcher<T, X>(operand: computed) }
-        if case .path(let components) = operand {
-            return Matcher<T, X>(operand: .path(components + [.property(keyPath)]))
+        if case .path(let path) = operand {
+            return Matcher<T, X>(operand: .path(path.appending(.property(keyPath))))
         }
         return Matcher<T, X>(operand: .member(operand, keyPath))
     }
 
     private func appending<X>(_ component: PathComponent) -> Matcher<T, X> {
-        if case .path(let components) = operand {
-            return Matcher<T, X>(operand: .path(components + [component]))
+        if case .path(let path) = operand {
+            return Matcher<T, X>(operand: .path(path.appending(component)))
         }
         // `??` and the like produce values with nothing stored to look up
         return Matcher<T, X>(operand: .member(operand, \Self.operand))
@@ -88,7 +94,7 @@ extension Matcher where V == T {
     /// try await store.fetch(Person.self, matching: adults)
     /// ```
     public init() {
-        self.init(operand: .path([]))
+        self.init(operand: .path(FilterPath(root: FilterRoot(T.self), [])))
     }
 }
 
@@ -122,7 +128,8 @@ extension Sequence {
 extension Matcher {
 
     internal func quantified<E>(_ quantifier: Quantifier, _ predicate: (Matcher<E, E>) -> Filter<E>) -> Filter<T> {
-        Filter(.quantified(operand, quantifier, predicate(Matcher<E, E>()).node))
+        let element = Matcher<E, E>()
+        return Filter(.quantified(operand, quantifier, predicate(element).node, element: element.root))
     }
 
     internal func quantified<E>(_ quantifier: Quantifier, _ predicate: (Matcher<E, E>) -> Matcher<E, Bool>) -> Filter<T> {
@@ -131,6 +138,10 @@ extension Matcher {
 
     internal func containing<E>(_ element: E) -> Filter<T> {
         Filter(.quantified(operand, .any, .compare(.path([]), .equal, FilterOperand(element))))
+    }
+
+    internal func containing<U, E>(_ element: Matcher<U, E>) -> Filter<T> {
+        Filter(.quantified(operand, .any, .compare(.path([]), .equal, element.operand)))
     }
 
 }

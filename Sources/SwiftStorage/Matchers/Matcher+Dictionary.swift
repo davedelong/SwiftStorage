@@ -9,6 +9,8 @@ extension Matcher {
 
     /// Matches values whose dictionary has this key.
     public func contains<K, W>(_ key: K) -> Filter<T> where V == Dictionary<K, W>.Keys { containing(key) }
+    public func contains<U, K, W>(_ key: Matcher<U, K>) -> Filter<T> where V == Dictionary<K, W>.Keys { containing(key) }
+    public func contains<U, K, W>(_ key: Matcher<U, K?>) -> Filter<T> where V == Dictionary<K, W>.Keys { containing(key) }
 
     /// Matches values whose dictionary has a key matching `predicate`.
     public func contains<K, W>(where predicate: (Matcher<K, K>) -> Filter<K>) -> Filter<T> where V == Dictionary<K, W>.Keys { quantified(.any, predicate) }
@@ -20,6 +22,8 @@ extension Matcher {
 
     /// Matches values whose dictionary has this value under some key.
     public func contains<K, W>(_ value: W) -> Filter<T> where V == Dictionary<K, W>.Values { containing(value) }
+    public func contains<U, K, W>(_ value: Matcher<U, W>) -> Filter<T> where V == Dictionary<K, W>.Values { containing(value) }
+    public func contains<U, K, W>(_ value: Matcher<U, W?>) -> Filter<T> where V == Dictionary<K, W>.Values { containing(value) }
 
     /// Matches values whose dictionary has a value matching `predicate`.
     public func contains<K, W>(where predicate: (Matcher<W, W>) -> Filter<W>) -> Filter<T> where V == Dictionary<K, W>.Values { quantified(.any, predicate) }
