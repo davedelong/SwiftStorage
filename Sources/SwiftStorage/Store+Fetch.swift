@@ -59,7 +59,7 @@ extension Store {
     ///
     /// - Parameters:
     ///   - sort: What to sort by. Ties are in the same order as `fetchAll(_:)`.
-    ///   - limit: The most values to fetch.
+    ///   - limit: The most values to fetch, which must be at least 1; nil for no limit.
     ///   - offset: How many values to skip first.
     nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
                                                  limit: Int? = nil, offset: Int = 0,
@@ -142,7 +142,7 @@ extension Store {
     /// The first of the stored values that `fetch` asks for; nil if there aren't any.
     public func first<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending T? {
         var one = fetch
-        one.limit = min(fetch.limit ?? 1, 1)
+        one.limit = 1
         nonisolated(unsafe) let first = try self.fetch(one).first
         return first
     }
@@ -210,7 +210,7 @@ extension Store {
     /// Whether fetching `fetch` would return any values.
     public func exists<T>(_ fetch: Fetch<T>) throws(StoreError) -> Bool {
         // without an offset, there's no need to count them
-        if fetch.offset == 0 && fetch.limit != 0 { return try exists(T.self, matching: fetch.filter) }
+        if fetch.offset == 0 { return try exists(T.self, matching: fetch.filter) }
         return try count(fetch) > 0
     }
 

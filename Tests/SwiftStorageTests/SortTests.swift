@@ -133,7 +133,7 @@ struct SortTests {
     func limits() async throws {
         let store = try await Fix.store()
         #expect(try await store.fetchAll(FixPerson.self, limit: 2).map(\.id) == [1, 2])
-        #expect(try await store.fetchAll(FixPerson.self, limit: 0).isEmpty)
+        #expect(try await store.fetchAll(FixPerson.self, limit: 1).map(\.id) == [1])
         #expect(try await store.fetchAll(FixPerson.self, limit: 100).count == 4)
         #expect(try await store.fetchAll(FixPerson.self, limit: .max).count == 4)
     }

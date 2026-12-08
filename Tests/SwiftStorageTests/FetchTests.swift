@@ -54,6 +54,40 @@ struct FetchTests {
     }
 
     @Test
+    func limitsMustBePositive() async {
+        await #expect(processExitsWith: .failure) { _ = Fetch(Player.self, limit: 0) }
+        await #expect(processExitsWith: .failure) { _ = Fetch(Player.self, limit: -1) }
+        await #expect(processExitsWith: .failure) {
+            var fetch = Fetch(Player.self, limit: 1)
+            fetch.limit = 0
+        }
+        await #expect(processExitsWith: .failure) {
+            let store = try Store(storing: Player.self)
+            _ = try await store.fetchAll(Player.self, limit: 0)
+        }
+        await #expect(processExitsWith: .failure) { @MainActor in
+            let store = try Store(storing: Player.self)
+            let players = store.observeAll(Player.self)
+            players.limit = 0
+        }
+        // and these are fine
+        await #expect(processExitsWith: .success) {
+            var fetch = Fetch(Player.self, limit: 1)
+            fetch.limit = nil
+            fetch.limit = 2
+        }
+    }
+
+    @Test
+    func offsetsCannotBeNegative() async {
+        await #expect(processExitsWith: .failure) { _ = Fetch(Player.self, offset: -1) }
+        await #expect(processExitsWith: .failure) {
+            var fetch = Fetch(Player.self)
+            fetch.offset = -1
+        }
+    }
+
+    @Test
     func changes() async throws {
         let store = try await store()
         let original = Fetch<Player> { $0.id > 1 }
@@ -83,10 +117,9 @@ struct FetchTests {
         #expect(try await store.first(Fetch(Player.self, sort: { $0.name.descending() }, limit: 2)) == cat)
         #expect(try await store.first(Fetch(Player.self, offset: 1) { $0.isActive }) == cat)
         #expect(try await store.first(Fetch(Player.self, offset: 3)) == nil)
-        #expect(try await store.first(Fetch(Player.self, limit: 0)) == nil)
     }
 
-    @Test(arguments: [nil, 0, 1, 2, 3, 10], [0, 1, 2, 3, 10])
+    @Test(arguments: [nil, 1, 2, 3, 10], [0, 1, 2, 3, 10])
     func countAndExists(limit: Int?, offset: Int) async throws {
         let store = try await store()
         let fetches = [
@@ -104,7 +137,6 @@ struct FetchTests {
     @Test
     func deleting() async throws {
         let store = try await store()
-        #expect(try await store.deleteAll(Fetch(Player.self, limit: 0)) == 0)
         #expect(try await store.deleteAll(Fetch(Player.self, sort: { $0.name.descending() }, limit: 1)) == 1)
         #expect(try await store.fetchAll(Player.self) == [ann, bob])
         #expect(try await store.deleteAll(Fetch(Player.self, offset: 1)) == 1)

@@ -21,7 +21,7 @@ public struct Fetch<T>: Sendable {
     /// What to sort the values by. Ties are in the same order as `Store.fetchAll(_:)`.
     public var sort: Array<Sort<T>>
 
-    /// The most values to fetch; nil for no limit.
+    /// The most values to fetch, which must be at least 1; nil for no limit.
     public var limit: Int? {
         didSet { checkBounds() }
     }
@@ -82,7 +82,7 @@ public struct Fetch<T>: Sendable {
     }
 
     private func checkBounds() {
-        precondition(limit ?? 0 >= 0, "A limit can't be negative")
+        precondition(limit ?? 1 >= 1, "A limit must be at least 1, or nil")
         precondition(offset >= 0, "An offset can't be negative")
     }
 }

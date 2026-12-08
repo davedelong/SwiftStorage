@@ -45,7 +45,7 @@ public final class ObservedQuery<T> {
         set { fetch.sort = newValue }
     }
 
-    /// The most values it finds; nil for no limit.
+    /// The most values it finds, which must be at least 1; nil for no limit.
     public var limit: Int? {
         get { fetch.limit }
         set { if newValue != fetch.limit { fetch.limit = newValue } }
