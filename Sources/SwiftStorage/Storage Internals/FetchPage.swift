@@ -1,0 +1,83 @@
+//
+//  FetchPage.swift
+//  ORM
+//
+//  Created by Dave DeLong on 12/8/26.
+//
+
+import SQLiteSyntax
+
+/// Where a row is among everything a fetch asks for.
+internal struct FetchPosition: Sendable {
+    /// What the row is sorted by.
+    let sort: Array<SQLiteValue>
+    let rowid: SQLiteValue
+}
+
+/// Some of the values that a fetch asks for.
+internal struct FetchPage<T> {
+    let values: Array<T>
+    /// The position of the last one; nil if there aren't any.
+    let end: FetchPosition?
+}
+
+extension StoreOperations {
+
+    /// Up to `count` of the values `fetch` asks for, starting after `position`, or from its offset.
+    func page<T>(of fetch: Fetch<T>, after position: FetchPosition?, count: Int) throws -> FetchPage<T> {
+        let select = try schema.pageSelect(fetch, after: position, count: count)
+        let rows = try executor.query(select.sql, select.bindings)
+
+        var fetcher = ValueFetcher(schema: schema, executor: executor)
+        let values = try fetcher.fetch(TypeDescriptor.for(T.self), ids: rows.map { $0[0] }).map { $0 as! T }
+        return FetchPage(values: values, end: rows.last.map { FetchPosition(sort: Array($0.dropFirst(2)), rowid: $0[1]) })
+    }
+}
+
+extension Schema {
+
+    /// Selects the id of each value on a page, followed by its position.
+    fileprivate func pageSelect<T>(_ fetch: Fetch<T>, after position: FetchPosition?, count: Int) throws -> (sql: String, bindings: Array<SQLiteValue>) {
+        guard let table = directTable(for: TypeDescriptor.for(T.self).id) else { throw StoreError.typeNotPartOfSchema(T.self) }
+        let compiled = try FilterCompiler.compile(fetch.filter, sort: fetch.sort, schema: self)
+        var bindings = compiled.bindings
+        func bind(_ value: SQLiteValue) -> Expression {
+            bindings.append(value)
+            return .bindParameter(.nth(bindings.count))
+        }
+
+        // skipping to a position instead of counting, so a later page doesn't have to read the ones before it,
+        // and isn't thrown off if any of them are deleted
+        let rowid = Expression.columnName(nil, table.tableName, "rowid")
+        var condition = compiled.condition
+        if let position {
+            var isAfter = rowid > bind(position.rowid)
+            for (term, value) in zip(compiled.orderBy, position.sort).reversed() {
+                let isTied = Expression.equals(term.expression, negated: false, distinct: false, from: bind(value)) && isAfter
+                isAfter = term.isAfter(value, bind: bind) || isTied
+            }
+            condition = condition && isAfter
+        }
+
+        let columns = [.columnName(nil, table.tableName, "id"), rowid] + compiled.orderBy.map(\.expression)
+        var select = Select(selectCore: .select(resultColumns: List(columns.map { .expression(expression: $0) }),
+                                                source: .from(from: compiled.from, where: condition)))
+        select.orderBy = OrderBy(terms: List(compiled.orderBy + [OrderingTerm(expression: rowid)]))
+        let offset = position == nil ? fetch.offset : 0
+        select.limit = Limit(limit: bind(.integer(Int64(count))), offset: offset > 0 ? .offset(bind(.integer(Int64(offset)))) : nil)
+        return (try select.sql(), bindings)
+    }
+}
+
+extension OrderingTerm {
+
+    /// Whether a row is sorted after one where the expression is `value`.
+    fileprivate func isAfter(_ value: SQLiteValue, bind: (SQLiteValue) -> Expression) -> Expression {
+        let isAscending = sortDirection != .descending
+        let nullsAreFirst = nulls.map { $0 == .first } ?? isAscending
+
+        if value == .null { return nullsAreFirst ? .notNull(expression) : .literalValue(.false) }
+        let isPast = isAscending ? expression > bind(value) : expression < bind(value)
+        return nullsAreFirst ? isPast : isPast || .isNull(expression)
+    }
+}
