@@ -169,6 +169,8 @@ enum ReadmeExamples {
             #expect(try await store.fetchAll(Author.self).map(\.id) == ["ada", "grace"])
             // the second time, only otherBook was new
             #expect(try await store.changes { try $0.save(book) } == ([], 0))
+            try await store.save(contentsOf: books)
+            #expect(try await store.count(of: Book.self) == books.count)
         }
 
         @Test

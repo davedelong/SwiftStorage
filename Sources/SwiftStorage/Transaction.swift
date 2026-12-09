@@ -67,6 +67,13 @@ extension Store.Transaction {
         try write { try $0.save(all) }
     }
 
+    /// Saves every value in `values`, as `Store.save(contentsOf:)` does.
+    public func save<S: Sequence>(contentsOf values: S) throws(StoreError) {
+        let all = values.map { $0 as Any }
+        guard all.isEmpty == false else { return }
+        try write { try $0.save(all) }
+    }
+
     /// Changes every stored value of `type` that `filter` matches, as `Store.update(_:where:_:)` does. Returns how many there were.
     @discardableResult
     public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>,

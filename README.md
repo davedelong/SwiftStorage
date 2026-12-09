@@ -96,9 +96,10 @@ let temporary = try Store(storing: Book.self, location: .memory)
 ```swift
 try await store.save(book)
 try await store.save(book, otherBook, ada)
+try await store.save(contentsOf: books)
 ```
 
-Saving a book saves its author and editor too. Saving a value whose id is already stored replaces it, but only writes what's different about it. If nothing is, then nothing is written, and observed queries aren't updated.
+Saving several values at once, or a whole array of them, does it all in one transaction, and observed queries are updated once. Saving a book saves its author and editor too. Saving a value whose id is already stored replaces it, but only writes what's different about it. If nothing is, then nothing is written, and observed queries aren't updated.
 
 ### Fetching
 
@@ -290,7 +291,7 @@ let ada = try await store.fetch(Score.self) { $0.id.hasSuffix("/ada") }
 
 It's stored along with the other properties, and works the same way as a stored one. It's stored each time a value is saved, so if the way it's computed changes, values that were saved before keep their old ids until they're saved again. An update can't change the properties it's computed from in a way that changes it.
 
-## Ids That Refer to Stored Values
+## IDs That Refer to Stored Values
 
 With the package's `Tagged` trait, a field whose type is another type's [`Tagged`](https://github.com/pointfreeco/swift-tagged) id refers to the stored value with that id:
 
