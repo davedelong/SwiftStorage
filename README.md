@@ -64,6 +64,18 @@ let tagged = try await store.fetch(Book.self) { $0.tags.contains("swift") }
 
 The tables' relationships to each other are indexed automatically.
 
+To go through a lot of values without having all of them in memory at once, iterate over them:
+
+```swift
+for try await book in store.values(Book.self, where: { $0.tags.contains("swift") }) {
+    print(book.title)
+}
+```
+
+They're fetched 100 at a time. The store can be changed in the meantime; a value that's saved or deleted during the loop might or might not be part of it, but every other value is part of it exactly once. If the task is cancelled, the loop stops fetching and throws.
+
+Fetching doesn't wait for anything that's being saved, such as by a long transaction. It finds whatever was stored before that. (In-memory stores do one thing at a time.)
+
 ## Changing Many Values
 
 ```swift
@@ -84,7 +96,7 @@ try await store.transaction { transaction in
 }
 ```
 
-If the closure throws an error, everything it did is undone. The closure isn't `async`, so nothing else can use the store until it's done, and observed queries only update once, at the end.
+If the closure throws an error, everything it did is undone. The closure isn't `async`, so nothing else can change the store until it's done, and observed queries only update once, at the end.
 
 ## Saving
 
@@ -96,6 +108,30 @@ A type that is `Identifiable` with a *stored* `id` property is uniquely referenc
 
 - Saving a value whose id is already stored updates and replaces the existing saved value
 - Identified values are *uniqued*
+
+An `id` can be a primitive, or a struct made of them:
+
+```swift
+struct Seat: Identifiable {
+    struct ID: Hashable {
+        var section: String
+        var number: Int
+    }
+    let id: ID
+    var price: Decimal
+}
+
+let seat = try await store.fetch(Seat.self, id: Seat.ID(section: "A", number: 12))
+let front = try await store.fetch(Seat.self) { $0.id.section == "A" && $0.id.number < 10 }
+```
+
+Such an id can hold other structs like it, but not optionals, collections, or anything that's `Identifiable` itself. Values can be sorted by the id's properties, but not by the id as a whole.
+
+## Other Processes
+
+Several processes, such as an app and its extensions, can each have a store with the same database file. When one of them changes something, observed queries in the others are updated.
+
+This needs a table named `SwiftStorage_changes`, where each store notes what it has changed. A change made in some other way, like with the `sqlite3` tool, is found the next time a store in that process saves something or is told of a change.
 
 ## Caveats
 
