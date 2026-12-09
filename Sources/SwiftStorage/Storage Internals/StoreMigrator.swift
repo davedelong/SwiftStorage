@@ -136,20 +136,26 @@ private struct TableContents {
                 if try exists(table.tableName) == false { return true }
                 guard old == .integer, new == .real else { return false }
                 // not every number that's stored this way, such as a date
-                let limit: Int64
-                switch type {
-                    case is Double.Type: limit = 1 << 53
-                    case is Float.Type: limit = 1 << 24
-                    default: return false
-                }
+                guard let floatingPointType = FloatingPointType(type) else { return false }
+                // every value of a small enough integer type is exact
+                let integerType = existingColumn(name)?.recordedIntegerType
+                if let integerType, integerType.isExact(in: floatingPointType) { return true }
+                let limit: Int64 = floatingPointType == .double ? 1 << 53 : 1 << 24
+                // a negative bit pattern is a number larger than Int64.max
+                let lower = integerType?.isStoredAsBitPattern == true ? 0 : -limit
                 // larger than this, there are integers that can't be represented
-                return try exists(table.tableName, where: "\(name.quoted) NOT BETWEEN -\(limit) AND \(limit)") == false
+                return try exists(table.tableName, where: "\(name.quoted) NOT BETWEEN \(lower) AND \(limit)") == false
                 
             case .invalidIntegerType(let name, let old, let new):
                 guard let old = IntegerType(rawValue: old), let new = IntegerType(rawValue: new) else { return false }
                 // rebuilding the table records the new type, and it's stored the same way as the old one if it fits
                 guard let condition = old.valuesNotFitting(in: new, column: name.quoted) else { return true }
                 return try exists(table.tableName, where: condition) == false
+                
+            case .invalidFloatingPointType(let name, let old, let new):
+                guard let old = FloatingPointType(rawValue: old), let new = FloatingPointType(rawValue: new) else { return false }
+                // SQLite can't tell which doubles are exactly floats
+                return try old.fits(in: new) || exists(table.tableName, where: "\(name.quoted) IS NOT NULL") == false
                 
             case .mismatchedTableConstraints(let existing, let expected):
                 // a relationship that's becoming optional, or that isn't anymore, does something else when its value is deleted
@@ -158,6 +164,12 @@ private struct TableContents {
             case .unreadableDefinition, .cannotAlterPrimaryKey, .cannotAddRequiredRelationship, .mismatchedTableOptions:
                 return false
         }
+    }
+    
+    /// The column as it is in the database.
+    private func existingColumn(_ name: Name<Column>) -> ColumnDefinition? {
+        guard let sql = existingTables[table.tableName], let existing = try? CreateTableStatement(parsing: sql) else { return nil }
+        return existing.columns.first { $0.name == name }
     }
     
     /// Whether there's anything stored without a row in this relationship's table, which might not exist.

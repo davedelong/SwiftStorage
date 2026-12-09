@@ -59,6 +59,30 @@ private enum SmallSeats {
     struct Ticket: Identifiable, Hashable { var id: Int; var seat: Seat }
 }
 
+private enum Floats { struct Thing: Identifiable, Hashable { var id: Int; var a: Float; var b: Float? } }
+private enum Doubles { struct Thing: Identifiable, Hashable { var id: Int; var a: Double; var b: Double? } }
+private enum OptionalDoubles { struct Thing: Identifiable, Hashable { var id: Int; var a: Double? } }
+private enum OptionalFloats { struct Thing: Identifiable, Hashable { var id: Int; var a: Float? } }
+private enum OptionalInts { struct Thing: Identifiable, Hashable { var id: Int; var a: Int?; var b: Int? } }
+private enum Collections {
+    struct Thing: Identifiable, Hashable { var id: Int; var list: Array<Int16>; var unique: Set<UInt8>; var keyed: Dictionary<Int8, UInt32> }
+}
+private enum WideCollections {
+    struct Thing: Identifiable, Hashable { var id: Int; var list: Array<Int>; var unique: Set<Int16>; var keyed: Dictionary<Int, Int64> }
+}
+private enum DoubleCollections {
+    struct Thing: Identifiable, Hashable { var id: Int; var list: Array<Double>; var unique: Set<Float>; var keyed: Dictionary<Int8, Double> }
+}
+private enum WidePets {
+    struct Pet: Identifiable, Hashable { var id: Int64; var name: String }
+    struct Person: Identifiable, Hashable { var id: Int; var pet: Pet; var pets: Array<Pet> }
+}
+private enum WideSeats {
+    struct SeatID: Hashable { var row: String; var number: UInt64 }
+    struct Seat: Identifiable, Hashable { var id: SeatID; var price: Int }
+    struct Ticket: Identifiable, Hashable { var id: Int; var seat: Seat }
+}
+
 @Suite(.temporaryFolder)
 struct IntegerTypeTests {
 
@@ -357,5 +381,125 @@ struct IntegerTypeTests {
         let store = try open(RequiredInt8s.Thing.self)
         #expect(try await store.fetchAll(RequiredInt8s.Thing.self) == [.init(id: 1, a: 1, b: 2)])
         try await checkDefinitions(store, RequiredInt8s.Thing.self)
+    }
+    // MARK: - Widening
+    
+    @Test
+    func smallIntegersToDoublesAndFloats() async throws {
+        try await save(Int16s.Thing.self, Int16s.Thing(id: 1, a: .min, b: .max))
+        do {
+            let store = try open(Floats.Thing.self)
+            #expect(try await store.fetchAll(Floats.Thing.self) == [.init(id: 1, a: -32768, b: 32767)])
+            try await checkDefinitions(store, Floats.Thing.self)
+        }
+        let store = try open(Doubles.Thing.self)
+        #expect(try await store.fetchAll(Doubles.Thing.self) == [.init(id: 1, a: -32768, b: 32767)])
+        try await checkDefinitions(store, Doubles.Thing.self)
+    }
+    
+    @Test
+    func largeIntegersToDoubles() async throws {
+        try await save(UInt64s.Thing.self, UInt64s.Thing(id: 1, a: 1 << 53, b: nil))
+        do { #expect(try await open(Doubles.Thing.self).fetchAll(Doubles.Thing.self) == [.init(id: 1, a: 9007199254740992, b: nil)]) }
+    }
+    
+    @Test(arguments: [UInt64(1 << 53) + 1, UInt64.max])
+    func largeIntegersThatArentExact(_ value: UInt64) async throws {
+        // the largest is stored as -1, which a double could hold
+        try await save(UInt64s.Thing.self, UInt64s.Thing(id: 1, a: 1, b: value))
+        #expect(try problems(Doubles.Thing.self) == [.invalidColumnType("b", oldType: .integer, newType: .real)])
+    }
+    
+    @Test
+    func floatsToDoubles() async throws {
+        try await save(Floats.Thing.self, Floats.Thing(id: 1, a: 0.1, b: .greatestFiniteMagnitude))
+        let store = try open(Doubles.Thing.self)
+        #expect(try await store.fetchAll(Doubles.Thing.self) == [.init(id: 1, a: Double(Float(0.1)), b: Double(Float.greatestFiniteMagnitude))])
+        try await checkDefinitions(store, Doubles.Thing.self)
+    }
+    
+    @Test
+    func doublesToFloats() async throws {
+        try await save(Doubles.Thing.self, Doubles.Thing(id: 1, a: 0.5, b: nil))
+        let before = try dump()
+        #expect(try problems(Floats.Thing.self) == [.invalidFloatingPointType("a", oldType: "Double", newType: "Float")])
+        #expect(try dump() == before)
+    }
+    
+    @Test
+    func doublesToFloatsWithoutValues() async throws {
+        try await save(OptionalDoubles.Thing.self, OptionalDoubles.Thing(id: 1, a: nil))
+        let store = try open(OptionalFloats.Thing.self)
+        #expect(try await store.fetchAll(OptionalFloats.Thing.self) == [.init(id: 1, a: nil)])
+        try await checkDefinitions(store, OptionalFloats.Thing.self)
+    }
+    
+    @Test
+    func wideningAndBecomingOptional() async throws {
+        try await save(Int8s.Thing.self, Int8s.Thing(id: 1, a: -1, b: nil))
+        let store = try open(OptionalInts.Thing.self)
+        #expect(try await store.fetchAll(OptionalInts.Thing.self) == [.init(id: 1, a: -1, b: nil)])
+        try await checkDefinitions(store, OptionalInts.Thing.self)
+        try await store.save(OptionalInts.Thing(id: 2, a: nil, b: .max))
+    }
+    
+    @Test
+    func wideningCollections() async throws {
+        try await save(Collections.Thing.self, Collections.Thing(id: 1, list: [.min, .max], unique: [0, 255], keyed: [-128: .max]))
+        do {
+            let store = try open(WideCollections.Thing.self)
+            #expect(try await store.fetchAll(WideCollections.Thing.self) == [.init(id: 1, list: [-32768, 32767], unique: [0, 255], keyed: [-128: 4294967295])])
+            try await checkDefinitions(store, WideCollections.Thing.self)
+        }
+        try await save(Collections.Thing.self, Collections.Thing(id: 1, list: [.min, .max], unique: [0, 255], keyed: [-128: .max]))
+    }
+    
+    @Test
+    func collectionsToDoubles() async throws {
+        try await save(Collections.Thing.self, Collections.Thing(id: 1, list: [.min], unique: [255], keyed: [1: .max]))
+        let store = try open(DoubleCollections.Thing.self)
+        #expect(try await store.fetchAll(DoubleCollections.Thing.self) == [.init(id: 1, list: [-32768], unique: [255], keyed: [1: 4294967295])])
+        try await checkDefinitions(store, DoubleCollections.Thing.self)
+    }
+    
+    @Test
+    func wideningRawValues() async throws {
+        try await save(SmallLevels.Thing.self, SmallLevels.Thing(id: 1, a: .low, b: .low))
+        let store = try open(Levels.Thing.self)
+        #expect(try await store.fetchAll(Levels.Thing.self) == [.init(id: 1, a: .low, b: .low)])
+        try await checkDefinitions(store, Levels.Thing.self)
+    }
+    
+    @Test
+    func wideningIDsAndWhatRefersToThem() async throws {
+        let pet = SmallPets.Pet(id: .max, name: "Rex")
+        try await save(SmallPets.Person.self, SmallPets.Person(id: 1, pet: pet, pets: [pet]))
+        let store = try open(WidePets.Person.self)
+        let wide = WidePets.Pet(id: Int64(Int16.max), name: "Rex")
+        #expect(try await store.fetchAll(WidePets.Person.self) == [.init(id: 1, pet: wide, pets: [wide])])
+        try await checkDefinitions(store, WidePets.Person.self)
+        let big = WidePets.Pet(id: .max, name: "Spot")
+        try await store.save(WidePets.Person(id: 2, pet: big, pets: [big, wide]))
+        #expect(try await store.fetch(WidePets.Person.self) { $0.pet.id == .max }.map(\.id) == [2])
+    }
+    
+    @Test
+    func wideningCompositeIDs() async throws {
+        let seat = SmallSeats.Seat(id: .init(row: "A", number: 255), price: 30)
+        try await save(SmallSeats.Ticket.self, SmallSeats.Ticket(id: 1, seat: seat))
+        let store = try open(WideSeats.Ticket.self)
+        #expect(try await store.fetchAll(WideSeats.Ticket.self) == [.init(id: 1, seat: .init(id: .init(row: "A", number: 255), price: 30))])
+        try await checkDefinitions(store, WideSeats.Ticket.self)
+        let big = WideSeats.Seat(id: .init(row: "B", number: .max), price: 1)
+        try await store.save(WideSeats.Ticket(id: 2, seat: big))
+        #expect(try await store.fetch(WideSeats.Ticket.self, id: 2)?.seat == big)
+    }
+    
+    @Test
+    func unrecordedRealsCouldBeEither() async throws {
+        try await makeUnrecorded(Doubles.Thing.self)
+        do { try await open(Doubles.Thing.self).save(Doubles.Thing(id: 1, a: 0.5, b: nil)) }
+        // as before
+        #expect(try await open(Floats.Thing.self).fetchAll(Floats.Thing.self) == [.init(id: 1, a: 0.5, b: nil)])
     }
 }

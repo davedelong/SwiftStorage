@@ -7,21 +7,25 @@
 
 import SQLiteSyntax
 
-/// What a column holds: how SQLite stores it, and for an integer, which Swift type it's read as.
+/// What a column holds: how SQLite stores it, and for a number, which Swift type it's read as.
 internal struct ColumnType: Hashable {
     let storageType: TypeName
     /// Every integer is an INTEGER, so the table records which one with a named CHECK constraint, such as
     /// `CONSTRAINT Int8 CHECK ("x" BETWEEN -128 AND 127)`. That's how a change is noticed when a store is opened.
     let integerType: IntegerType?
+    /// Likewise, `Float` and `Double` are both REAL.
+    let floatingPointType: FloatingPointType?
 
     init(_ storageType: TypeName) {
         self.storageType = storageType
         self.integerType = nil
+        self.floatingPointType = nil
     }
 
     init(_ primitive: any PrimitiveType.Type) {
         self.storageType = primitive.storageType
         self.integerType = IntegerType(primitive)
+        self.floatingPointType = FloatingPointType(primitive)
     }
 
     static let integer = ColumnType(TypeName.integer)
@@ -31,8 +35,9 @@ internal struct ColumnType: Hashable {
     
     /// The constraints that record this in the column named `name`.
     func constraints(for name: Name<Column>) -> Array<ColumnConstraint> {
-        guard let integerType else { return [] }
-        return [integerType.constraint(for: name)]
+        if let integerType { return [integerType.constraint(for: name)] }
+        if let floatingPointType { return [floatingPointType.constraint] }
+        return []
     }
 }
 
@@ -140,7 +145,48 @@ internal enum IntegerType: String, CaseIterable, Hashable, Sendable {
     }
 }
 
+/// The Swift floating-point types, which are both stored as REAL.
+internal enum FloatingPointType: String, CaseIterable, Hashable, Sendable {
+    case float = "Float"
+    case double = "Double"
+    
+    init?(_ type: any PrimitiveType.Type) {
+        switch type {
+            case is Float.Type: self = .float
+            case is Double.Type: self = .double
+            default: return nil
+        }
+    }
+    
+    /// The type recorded by a column's constraints, if any.
+    init?(recordedIn constraints: some Sequence<ColumnConstraint>) {
+        for constraint in constraints {
+            guard let name = constraint.name, case .check? = constraint.constraint,
+                  let type = FloatingPointType(rawValue: name.value) else { continue }
+            self = type
+            return
+        }
+        return nil
+    }
+    
+    /// Records the type. There's nothing to check: a `Float` is stored as the `Double` with the same value, and SQLite can't tell which those are.
+    var constraint: ColumnConstraint { .check(name: Name(value: rawValue), .literalValue(.integer(1))) }
+    
+    /// Whether every value of this type is a value of `other`.
+    func fits(in other: FloatingPointType) -> Bool { self == other || other == .double }
+}
+
+extension IntegerType {
+    /// Whether every value of this type is exactly a value of `other`.
+    func isExact(in other: FloatingPointType) -> Bool {
+        let limit = Int128(1) << (other == .double ? 53 : 24)
+        return -limit <= values.lowerBound && values.upperBound <= limit
+    }
+}
+
 extension ColumnDefinition {
     /// The integer type this column records that it holds, if it's one that does.
     var recordedIntegerType: IntegerType? { IntegerType(recordedIn: constraints) }
+    /// The floating-point type this column records that it holds, if it's one that does.
+    var recordedFloatingPointType: FloatingPointType? { FloatingPointType(recordedIn: constraints) }
 }
