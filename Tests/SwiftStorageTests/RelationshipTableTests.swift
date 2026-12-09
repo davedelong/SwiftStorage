@@ -102,7 +102,7 @@ struct RelationshipTableTests {
         #expect(table.columns == [
             .foreignKey(name: "owner", target: TypeDescriptor.for(Book.self), canBeOptional: false),
             .direct(name: "key", type: .text, canBeOptional: false),
-            .direct(name: "value", type: .integer, canBeOptional: false),
+            .direct(name: "value", type: ColumnType(Int.self), canBeOptional: false),
         ])
     }
 
@@ -167,7 +167,7 @@ struct RelationshipTableTests {
     func singleRelationshipsAreNotColumnsOnTheBaseTable() throws {
         let table = try baseTable(for: Book.self)
         #expect(table.columns == [
-            .primaryKey(name: "id", type: .integer, autoincrement: false),
+            .primaryKey(name: "id", type: ColumnType(Int.self), autoincrement: false),
             .direct(name: "title", type: .text, canBeOptional: false),
         ])
     }

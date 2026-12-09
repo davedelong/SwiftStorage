@@ -14,7 +14,7 @@ import SQLiteSyntax
 internal struct IDPart: Hashable {
     /// The names of the fields it's reached by, joined by underscores.
     let name: String
-    let storageType: TypeName
+    let type: ColumnType
 }
 
 extension TypeDescriptor {
@@ -37,10 +37,10 @@ extension TypeDescriptor {
             let type = field.type
             if type.isOptional { return nil }
             if let primitive = type.primitiveSingleValueType {
-                parts.append(IDPart(name: field.name, storageType: primitive.storageType))
+                parts.append(IDPart(name: field.name, type: ColumnType(primitive)))
             } else {
                 guard let nested = type.parts else { return nil }
-                parts += nested.map { IDPart(name: field.name + "_" + $0.name, storageType: $0.storageType) }
+                parts += nested.map { IDPart(name: field.name + "_" + $0.name, type: $0.type) }
             }
         }
         // SQLite ignores case

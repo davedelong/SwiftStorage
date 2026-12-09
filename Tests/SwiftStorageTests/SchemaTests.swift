@@ -223,7 +223,7 @@ struct SchemaTests {
         
         #expect(table.tableName.value == "Q_SchemaPerson")
         #expect(table.columns == [
-            .primaryKey(name: "id", type: .integer, autoincrement: false),
+            .primaryKey(name: "id", type: ColumnType(Int.self), autoincrement: false),
             .direct(name: "name", type: .text, canBeOptional: false),
             .direct(name: "nickname", type: .text, canBeOptional: true),
         ])

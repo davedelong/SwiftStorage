@@ -229,19 +229,18 @@ struct StoreFetchTests {
     }
 
     @Test
-    func outOfRangeIntegerIsUnreadable() async throws {
+    func outOfRangeIntegerCannotBeStored() async throws {
         let store = try Store(schema: try Schema(FetchIntegers.self), location: .memory)
-        try await store.execute("""
-            INSERT INTO Q_FetchIntegers (id, int8, int16, int32, int64, "int", uint8, uint16, uint32, uint64, uint)
-            VALUES (1, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-            """)
-
+        // the column's CHECK keeps it out, rather than it being unreadable later
         await #expect {
-            _ = try await store.fetchAll(FetchIntegers.self)
+            try await store.execute("""
+                INSERT INTO Q_FetchIntegers (id, int8, int16, int32, int64, "int", uint8, uint16, uint32, uint64, uint)
+                VALUES (1, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                """)
         } throws: { error in
-            guard case .unreadableValue(_, let field) = error as? StoreError else { return false }
-            return field == "int8"
+            "\(error)".contains("CHECK constraint failed: Int8")
         }
+        #expect(try await store.fetchAll(FetchIntegers.self).isEmpty)
     }
 
     @Test

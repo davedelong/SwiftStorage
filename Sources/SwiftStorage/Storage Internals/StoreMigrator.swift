@@ -145,6 +145,12 @@ private struct TableContents {
                 // larger than this, there are integers that can't be represented
                 return try exists(table.tableName, where: "\(name.quoted) NOT BETWEEN -\(limit) AND \(limit)") == false
                 
+            case .invalidIntegerType(let name, let old, let new):
+                guard let old = IntegerType(rawValue: old), let new = IntegerType(rawValue: new) else { return false }
+                // rebuilding the table records the new type, and it's stored the same way as the old one if it fits
+                guard let condition = old.valuesNotFitting(in: new, column: name.quoted) else { return true }
+                return try exists(table.tableName, where: condition) == false
+                
             case .mismatchedTableConstraints(let existing, let expected):
                 // a relationship that's becoming optional, or that isn't anymore, does something else when its value is deleted
                 return Set(existing.map(\.withoutActions)) == Set(expected.map(\.withoutActions))
@@ -177,7 +183,7 @@ extension StoredTable {
     }
     
     fileprivate var hasIntegerKey: Bool {
-        for case .primaryKey(_, .integer, _) in columns { return true }
+        for case .primaryKey(_, let type, _) in columns where type.storageType == .integer { return true }
         return false
     }
     

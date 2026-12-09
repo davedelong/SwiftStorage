@@ -16,10 +16,10 @@ internal struct StoredTable: Identifiable {
     }
     
     enum Column: Hashable {
-        case primaryKey(name: Name<SQLiteSyntax.Column>, type: TypeName, autoincrement: Bool)
+        case primaryKey(name: Name<SQLiteSyntax.Column>, type: ColumnType, autoincrement: Bool)
         /// An id that's a struct. It's really several columns.
         case compositeKey(name: Name<SQLiteSyntax.Column>, type: TypeDescriptor)
-        case direct(name: Name<SQLiteSyntax.Column>, type: TypeName, canBeOptional: Bool)
+        case direct(name: Name<SQLiteSyntax.Column>, type: ColumnType, canBeOptional: Bool)
         case foreignKey(name: Name<SQLiteSyntax.Column>, target: TypeDescriptor, canBeOptional: Bool)
         
         var name: Name<SQLiteSyntax.Column> {
@@ -181,22 +181,31 @@ internal struct StoredTable: Identifiable {
         for col in columns {
             switch col {
                 case .primaryKey(let name, let type, let autoincrement):
-                    create.addPrimaryKey(name, type: type, autoincrement: autoincrement)
+                    create.addPrimaryKey(name, type: type.storageType, autoincrement: autoincrement)
+                    create.recordType(type)
                 case .direct(let name, let type, let canBeOptional):
-                    create.addColumn(name, type: type, canBeNull: canBeOptional)
+                    create.addColumn(name, type: type.storageType, canBeNull: canBeOptional)
+                    create.recordType(type)
                 case .foreignKey(let name, let target, let canBeOptional):
                     guard let table = schema.directTable(for: target.id) else { fatalError() }
                     let onDelete: ForeignKey.Action = canBeOptional ? .setNull : .cascade
                     if let parts = target.idParts {
-                        for (column, part) in zip(col.sqlNames, parts) { create.addColumn(column, type: part.storageType, canBeNull: canBeOptional) }
+                        for (column, part) in zip(col.sqlNames, parts) {
+                            create.addColumn(column, type: part.type.storageType, canBeNull: canBeOptional)
+                            create.recordType(part.type)
+                        }
                         let reference = ForeignKey(foreignTable: table.tableName, columns: ColumnNameList(columnNames: List(table.sqlNames("id"))),
                                                    actions: [.on(on: .delete, action: onDelete)])
                         create.constraints.append(.foreignKey(columnNameList: ColumnNameList(columnNames: List(col.sqlNames)), foreignKey: reference))
                     } else {
-                        create.addForeignKey(name, references: table.tableName, column: "id", type: target.idStorageType, canBeNull: canBeOptional, onDelete: onDelete)
+                        create.addForeignKey(name, references: table.tableName, column: "id", type: target.idType.storageType, canBeNull: canBeOptional, onDelete: onDelete)
+                        create.recordType(target.idType)
                     }
                 case .compositeKey(_, let type):
-                    for (column, part) in zip(col.sqlNames, type.idParts ?? []) { create.addColumn(column, type: part.storageType, canBeNull: false) }
+                    for (column, part) in zip(col.sqlNames, type.idParts ?? []) {
+                        create.addColumn(column, type: part.type.storageType, canBeNull: false)
+                        create.recordType(part.type)
+                    }
             }
         }
         if sqlPrimaryKey != ["id"] {
@@ -234,7 +243,7 @@ extension StoredTable {
         var columns = Array<Column>()
         
         if type.isIdentifiable == false {
-            columns.append(.primaryKey(name: "id", type: .integer, autoincrement: true))
+            columns.append(.primaryKey(name: "id", type: ColumnType(.integer), autoincrement: true))
         }
         
         // a computed id has a column too, even though it's not a stored property
@@ -259,9 +268,9 @@ extension StoredTable {
             if field.type.optionalNestingLevel > 1 { throw .invalidNestedOptional(type.rawType, field.name) }
             if let p = field.type.primitiveSingleValueType {
                 if field.name == "id" {
-                    columns.append(.primaryKey(name: Name(field.name), type: p.storageType, autoincrement: false))
+                    columns.append(.primaryKey(name: Name(field.name), type: ColumnType(p), autoincrement: false))
                 } else {
-                    columns.append(.direct(name: Name(field.name), type: p.storageType, canBeOptional: field.type.isOptional))
+                    columns.append(.direct(name: Name(field.name), type: ColumnType(p), canBeOptional: field.type.isOptional))
                 }
             }
         }
@@ -315,18 +324,18 @@ extension StoredTable {
             if keyType.isOptional { throw .dictionaryKeyCannotBeOptional(type.rawType, field.name) }
             guard let primitiveType = keyType.primitiveSingleValueType else { throw .dictionaryKeyMustBePrimitive(type.rawType, field.name) }
             pk.append("key")
-            columns.append(.direct(name: "key", type: primitiveType.storageType, canBeOptional: false))
+            columns.append(.direct(name: "key", type: ColumnType(primitiveType), canBeOptional: false))
         }
 
         if ordered {
             pk.append("order")
-            columns.append(.direct(name: "order", type: .integer, canBeOptional: false))
+            columns.append(.direct(name: "order", type: ColumnType(.integer), canBeOptional: false))
         }
 
         // a to-one relationship has one row per owner; only collections need the value to tell rows apart
         if pk.count == 1 && field.type.isCollection { pk.append("value") }
         if let primitiveType = valueType.primitiveSingleValueType {
-            columns.append(.direct(name: "value", type: primitiveType.storageType, canBeOptional: false))
+            columns.append(.direct(name: "value", type: ColumnType(primitiveType), canBeOptional: false))
         } else if valueType.isComposite {
             let isOptional = valueType.isOptional
             let target = valueType.resolvedTypeDescriptor
@@ -340,9 +349,21 @@ extension StoredTable {
 }
 
 extension TypeDescriptor {
-    /// The storage type of this type's `id` column, which foreign keys referencing it must match.
+    /// The type of this type's `id` column, which foreign keys referencing it must match.
     /// Non-Identifiable types get an implicit INTEGER id.
-    fileprivate var idStorageType: TypeName {
-        resolvedTypeDescriptor.idField?.type.primitiveSingleValueType?.storageType ?? .integer
+    fileprivate var idType: ColumnType {
+        guard let primitive = resolvedTypeDescriptor.idField?.type.primitiveSingleValueType else { return ColumnType(.integer) }
+        return ColumnType(primitive)
+    }
+}
+
+extension CreateTableStatement {
+    /// Records what the column that was just added holds.
+    fileprivate mutating func recordType(_ type: ColumnType) {
+        guard var column = columns.last else { return }
+        let constraints = type.constraints(for: column.name)
+        guard constraints.isEmpty == false else { return }
+        column.constraints += constraints
+        columns[columns.index(before: columns.endIndex)] = column
     }
 }

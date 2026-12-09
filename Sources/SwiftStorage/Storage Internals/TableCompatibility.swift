@@ -22,6 +22,9 @@ public enum TableIncompatibility: Equatable, Sendable, CustomStringConvertible {
     
     case invalidColumnType(Name<Column>, oldType: TypeName?, newType: TypeName?)
     
+    /// The column holds a different integer type, such as `Int8` instead of `Int`, and there are stored values that it can't hold.
+    case invalidIntegerType(Name<Column>, oldType: String, newType: String)
+    
     case cannotAlterColumnNullability(ColumnDefinition)
     
     /// The table-level constraints (such as a composite primary key) differ.
@@ -42,6 +45,8 @@ public enum TableIncompatibility: Equatable, Sendable, CustomStringConvertible {
                 return "Adding '\(field)' requires it be optional"
             case .invalidColumnType(let name, oldType: let old, newType: let new):
                 return "Cannot change type of column '\(name.value)' from \(old?.sqlDescription ?? "none") to \(new?.sqlDescription ?? "none")"
+            case .invalidIntegerType(let name, oldType: let old, newType: let new):
+                return "Cannot change column '\(name.value)' from \(old) to \(new), because it has values that don't fit"
             case .cannotAlterColumnNullability(let col):
                 return "Cannot alter nullability of \(col.name.value)"
             case .mismatchedTableConstraints(let existing, let expected):
@@ -131,6 +136,11 @@ extension CreateTableStatement {
                     }
             }
             guard columnTypeIsOK else { continue }
+            
+            // a column made before integer types were recorded could hold any of them
+            if let oldType = oldCol.recordedIntegerType, let newType = newCol.recordedIntegerType, oldType != newType {
+                problems.append(.invalidIntegerType(col, oldType: oldType.rawValue, newType: newType.rawValue))
+            }
             
             // can add nullability but not remove it
             switch (oldCol.isNullable, newCol.isNullable) {
