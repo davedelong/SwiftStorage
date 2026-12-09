@@ -199,6 +199,24 @@ extension SQLExecutor {
         }
     }
 
+    /// Runs `body` inside a transaction that's already open, undoing just what `body` did if it throws.
+    func savepoint<T>(_ body: () throws -> T) throws -> T {
+        // an error like a full disk can end the whole transaction, after which a savepoint would start (and commit) another one
+        let isOpen = try withHandle { sqlite3_get_autocommit($0) == 0 }
+        guard isOpen else { throw SQLiteError(code: SQLITE_ABORT, message: "the transaction was already rolled back", handle: nil) }
+
+        try execute("SAVEPOINT operation")
+        do {
+            let result = try body()
+            try execute("RELEASE SAVEPOINT operation")
+            return result
+        } catch {
+            try? execute("ROLLBACK TO SAVEPOINT operation")
+            try? execute("RELEASE SAVEPOINT operation")
+            throw error
+        }
+    }
+
     /// Runs a single statement with `bindings` as its parameters, returning every row it produces.
     @discardableResult
     func query(_ sql: String, _ bindings: Array<SQLiteValue> = []) throws(SQLiteError) -> Array<Array<SQLiteValue>> {

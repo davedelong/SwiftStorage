@@ -34,61 +34,9 @@ extension Store {
         try await updateValues(Fetch(matching: filter), change)
     }
 
-    // T isn't constrained, so that a conformance to Identifiable can be isolated to the caller's actor (see deleteValues)
+    // T isn't constrained, as for StoreOperations.delete
     private func updateValues<T>(_ fetch: Fetch<T>, _ change: sending (inout T) throws -> Void) throws(StoreError) -> Int {
-        let type = TypeDescriptor.for(T.self)
-        let select = try idSelect(fetch)
-        guard let idField = type.idField else {
-            throw .cannotUpdate(T.self, reason: "its id isn't stored, so its row can't be found")
-        }
-
-        do {
-            return try connection.transaction { executor in
-                let ids = try executor.query(select.sql, select.bindings).compactMap(\.first)
-                // a value that's held by several others could be changed through any of them, so those have to see each other's changes
-                let batchSize = schema.holdsIdentifiableValues(type) ? 1 : 500
-
-                for start in stride(from: 0, to: ids.count, by: batchSize) {
-                    let batch = Array(ids[start ..< min(start + batchSize, ids.count)])
-                    var fetcher = ValueFetcher(schema: schema, executor: executor)
-                    var inserter = ValueInserter(schema: schema, executor: executor)
-
-                    for (id, fetched) in zip(batch, try fetcher.fetch(type, ids: batch)) {
-                        var value = fetched as! T
-                        try change(&value)
-                        guard (value as Any)[keyPath: idField.keyPath].flatMap({ SQLiteValue(primitive: $0) }) == id else {
-                            throw StoreError.cannotUpdate(T.self, reason: "its id can't be changed")
-                        }
-                        try inserter.add(value, as: type)
-                    }
-                    try inserter.write()
-                }
-                return ids.count
-            }
-        } catch {
-            throw .init(error)
-        }
-    }
-
-}
-
-extension Schema {
-
-    /// Whether values of `type` can hold values that are `Identifiable`, including in the values they hold.
-    internal func holdsIdentifiableValues(_ type: TypeDescriptor) -> Bool {
-        var seen = Set<TypeDescriptor.ID>()
-        var queue = [type]
-
-        while let next = queue.popLast() {
-            guard seen.insert(next.id).inserted else { continue }
-            for related in multiValueTables(for: next.id) {
-                for case .foreignKey("value", let target, _) in related.columns {
-                    if target.isIdentifiable { return true }
-                    queue.append(target)
-                }
-            }
-        }
-        return false
+        try write { try $0.update(fetch, change) }
     }
 
 }

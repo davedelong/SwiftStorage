@@ -5,8 +5,6 @@
 //  Created by Dave DeLong on 12/8/26.
 //
 
-import SQLiteSyntax
-
 extension Store {
 
     /// Every stored value of `type`, including ones only saved as part of another value.
@@ -15,21 +13,10 @@ extension Store {
     /// Values come back in the order they were first saved, except an `Identifiable` type with an integer id,
     /// whose id is its row's position, comes back in id order.
     public func fetchAll<T>(_ type: T.Type = T.self) throws(StoreError) -> sending Array<T> {
-        let descriptor = TypeDescriptor.for(type)
-        guard schema.directTable(for: descriptor.id) != nil else { throw .typeNotPartOfSchema(type) }
-
-        do {
-            let values = try connection.transaction(deferred: true) { executor in
-                var fetcher = ValueFetcher(schema: schema, executor: executor)
-                return try fetcher.fetchAll(descriptor)
-            }
-            // freshly built structs whose fields are all value types (the schema rejects classes),
-            // so nothing in them is shared with the store
-            nonisolated(unsafe) let fetched = values.map { $0 as! T }
-            return fetched
-        } catch {
-            throw .init(error)
-        }
+        // freshly built structs whose fields are all value types (the schema rejects classes),
+        // so nothing in them is shared with the store
+        nonisolated(unsafe) let fetched = try read { try $0.fetchAll(type) }
+        return fetched
     }
     
     /// The stored values of `type`, sorted, and as many of them as asked for.
@@ -93,21 +80,9 @@ extension Store {
     /// try await store.fetch(adults)
     /// ```
     public func fetch<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending Array<T> {
-        let descriptor = TypeDescriptor.for(T.self)
-        let select = try idSelect(fetch)
-
-        do {
-            let values = try connection.transaction(deferred: true) { executor in
-                let ids = try executor.query(select.sql, select.bindings).compactMap(\.first)
-                var fetcher = ValueFetcher(schema: schema, executor: executor)
-                return try fetcher.fetch(descriptor, ids: ids)
-            }
-            // see fetchAll: freshly built values share nothing with the store
-            nonisolated(unsafe) let fetched = values.map { $0 as! T }
-            return fetched
-        } catch {
-            throw .init(error)
-        }
+        // see fetchAll: freshly built values share nothing with the store
+        nonisolated(unsafe) let fetched = try read { try $0.fetch(fetch) }
+        return fetched
     }
 
     /// The stored value of `type` with this id; nil if there isn't one.
@@ -132,19 +107,11 @@ extension Store {
         try await fetchValues(ids: try schema.storedIDs(ids, of: type))
     }
 
-    // T isn't constrained, so that a conformance to Identifiable can be isolated to the caller's actor (see deleteValues)
+    // T isn't constrained, as for StoreOperations.delete
     private func fetchValues<T>(ids: Array<SQLiteValue>) throws(StoreError) -> sending Array<T> {
-        do {
-            let values = try connection.transaction(deferred: true) { executor in
-                var fetcher = ValueFetcher(schema: schema, executor: executor)
-                return try fetcher.fetchExisting(TypeDescriptor.for(T.self), ids: ids)
-            }
-            // see fetchAll: freshly built values share nothing with the store
-            nonisolated(unsafe) let fetched = values.map { $0 as! T }
-            return fetched
-        } catch {
-            throw .init(error)
-        }
+        // see fetchAll: freshly built values share nothing with the store
+        nonisolated(unsafe) let fetched = try read { try $0.fetch(T.self, ids: ids) }
+        return fetched
     }
 
     /// The first stored value of `type`, in the order given by `sort`.
@@ -178,9 +145,7 @@ extension Store {
 
     /// The first of the stored values that `fetch` asks for; nil if there aren't any.
     public func first<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending T? {
-        var one = fetch
-        one.limit = 1
-        nonisolated(unsafe) let first = try self.fetch(one).first
+        nonisolated(unsafe) let first = try read { try $0.first(fetch) }
         return first
     }
 
@@ -200,12 +165,8 @@ extension Store {
 
     /// The number of stored values of `type`, or of just the ones `filter` matches.
     public func count<T>(of type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) throws(StoreError) -> Int {
-        let compiled = try FilterCompiler.compile(filter, schema: schema)
-        let select = Select(selectCore: .select(resultColumns: [.expression(expression: .function("count", .star, nil, nil))],
-                                                source: .from(from: compiled.from, where: compiled.condition)))
         do {
-            guard case .integer(let count)? = try connection.query(try select.sql(), compiled.bindings).first?.first else { return 0 }
-            return Int(count)
+            return try operations.count(filter)
         } catch {
             throw .init(error)
         }
@@ -213,8 +174,11 @@ extension Store {
 
     /// The number of values that fetching `fetch` would return, without fetching them.
     public func count<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
-        let matching = try count(of: T.self, matching: fetch.filter)
-        return min(max(0, matching - fetch.offset), fetch.limit ?? .max)
+        do {
+            return try operations.count(fetch)
+        } catch {
+            throw .init(error)
+        }
     }
 
     /// Whether `filter` matches any stored value of `type`.
@@ -233,12 +197,8 @@ extension Store {
 
     /// Whether there's any stored value of `type`, or any that `filter` matches.
     public func exists<T>(_ type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) throws(StoreError) -> Bool {
-        let compiled = try FilterCompiler.compile(filter, schema: schema)
-        var select = Select(selectCore: .select(resultColumns: [.expression(expression: .literalValue(.integer(1)))],
-                                                source: .from(from: compiled.from, where: compiled.condition)))
-        select.limit = Limit(limit: .literalValue(.integer(1)))
         do {
-            return try connection.query(try select.sql(), compiled.bindings).isEmpty == false
+            return try operations.exists(filter)
         } catch {
             throw .init(error)
         }
@@ -246,53 +206,16 @@ extension Store {
 
     /// Whether fetching `fetch` would return any values.
     public func exists<T>(_ fetch: Fetch<T>) throws(StoreError) -> Bool {
-        // without an offset, there's no need to count them
-        if fetch.offset == 0 { return try exists(T.self, matching: fetch.filter) }
-        return try count(fetch) > 0
-    }
-
-    /// Selects the ids of the values that `fetch` asks for.
-    internal func idSelect<T>(_ fetch: Fetch<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
-        guard let table = schema.directTable(for: TypeDescriptor.for(T.self).id) else { throw .typeNotPartOfSchema(T.self) }
-        let compiled = try FilterCompiler.compile(fetch.filter, sort: fetch.sort, schema: schema)
-        var bindings = compiled.bindings
-        func bind(_ value: Int) -> SQLiteSyntax.Expression {
-            bindings.append(.integer(Int64(value)))
-            return .bindParameter(.nth(bindings.count))
-        }
-
-        var select = Select(selectCore: .select(resultColumns: [.expression(expression: .columnName(nil, table.tableName, "id"))],
-                                                source: .from(from: compiled.from, where: compiled.condition)))
-        select.orderBy = OrderBy(terms: List(compiled.orderBy + [OrderingTerm(expression: .columnName(nil, table.tableName, "rowid"))]))
-        if fetch.limit != nil || fetch.offset > 0 {
-            // there's no OFFSET without a LIMIT; a negative one is no limit
-            select.limit = Limit(limit: bind(fetch.limit ?? -1), offset: fetch.offset > 0 ? .offset(bind(fetch.offset)) : nil)
-        }
         do {
-            return (try select.sql(), bindings)
+            return try operations.exists(fetch)
         } catch {
             throw .init(error)
         }
     }
 
-}
-
-extension Schema {
-
-    /// How `ids` are stored, without repeats. Throws if values of `type` can't be found by id.
-    internal func storedIDs<T: Identifiable>(_ ids: some Sequence<T.ID>, of type: T.Type) throws(StoreError) -> Array<SQLiteValue> {
-        let descriptor = TypeDescriptor.for(type)
-        guard directTable(for: descriptor.id) != nil else { throw .typeNotPartOfSchema(type) }
-        // a computed id isn't stored, so it's no more use here than it is in a filter
-        guard descriptor.isIdentifiable else { throw .unknownKeyPath(type, \T.id) }
-
-        var stored = Array<SQLiteValue>()
-        var seen = Set<SQLiteValue>()
-        for id in ids {
-            guard let value = SQLiteValue(primitive: id) else { throw .unsupportedValue(T.ID.self) }
-            if seen.insert(value).inserted { stored.append(value) }
-        }
-        return stored
+    /// Selects the ids of the values that `fetch` asks for.
+    internal func idSelect<T>(_ fetch: Fetch<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
+        try schema.idSelect(fetch)
     }
 
 }

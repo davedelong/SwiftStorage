@@ -77,6 +77,26 @@ public actor Store {
         
     }
 
+    internal var operations: StoreOperations { StoreOperations(schema: schema, executor: connection) }
+
+    /// Runs `body` in a transaction that doesn't change anything.
+    internal func read<R>(_ body: (StoreOperations) throws -> R) throws(StoreError) -> R {
+        do {
+            return try connection.transaction(deferred: true) { _ in try body(operations) }
+        } catch {
+            throw .init(error)
+        }
+    }
+
+    /// Runs `body` in a transaction, which is rolled back if it throws.
+    internal func write<R>(_ body: (StoreOperations) throws -> R) throws(StoreError) -> R {
+        do {
+            return try connection.transaction { _ in try body(operations) }
+        } catch {
+            throw .init(error)
+        }
+    }
+
     /// Calls `tracer` for every statement the store runs, until it's unregistered.
     internal func register(_ tracer: @escaping @Sendable (String) -> Void) -> StatementTracerID {
         connection.register(tracer)
