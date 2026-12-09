@@ -7,6 +7,7 @@
 
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 @testable import SwiftStorage
 
@@ -308,6 +309,23 @@ enum ReadmeExamples {
             #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) == false)
             // the store in memory
             try await store.destroy()
+        }
+
+        @Test
+        func tracingAndProfiling() async throws {
+            final class Lines: Sendable { let lines = Mutex(Array<String>()) }
+            let printed = Lines()
+            @Sendable func print(_ items: Any...) { printed.lines.withLock { $0.append(items.map { "\($0)" }.joined(separator: " ")) } }
+            let tracer = store.register { sql in print(sql) }
+            let profiler = store.register { sql, duration in print(duration, sql) }
+            try await store.save(books[0])
+            store.unregister(tracer)
+            store.unregister(profiler)
+            let count = printed.lines.withLock { $0.count }
+            #expect(count > 2)
+            #expect(printed.lines.withLock { $0 }.contains { $0.hasSuffix("COMMIT TRANSACTION") && $0.contains("seconds") })
+            _ = try await store.fetchAll(Book.self)
+            #expect(printed.lines.withLock { $0.count } == count)
         }
 
         @Test

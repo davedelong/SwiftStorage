@@ -12,8 +12,14 @@ import SQLiteSyntax
 /// Called with the SQL of each statement as it starts, with its parameters left as `?`. It mustn't use the connection.
 typealias StatementTracer = (String) -> Void
 
-/// A registered `StatementTracer`.
-typealias StatementTracerID = UUID
+/// Called with the SQL of each statement once it's finished, as for `StatementTracer`, and how long it took.
+typealias StatementProfiler = (String, Duration) -> Void
+
+/// A registered tracer, which is what `Store.unregister(_:)` takes.
+public typealias StatementTracerID = UUID
+
+/// A registered profiler, which is what `Store.unregister(_:)` takes.
+public typealias StatementProfilerID = UUID
 
 protocol SQLExecutor {
     var maximumParameterCount: Int { get }
@@ -61,9 +67,22 @@ internal final class Connection: SQLExecutor {
     
     // in the order they were registered
     private var tracers = Array<(id: StatementTracerID, trace: StatementTracer)>()
+    private var profilers = Array<(id: StatementProfilerID, profile: StatementProfiler)>()
+    
+    /// The store's tracers and profilers, which it calls after its own.
+    private let hooks: StatementHooks?
+    /// The `hooks` it's using, and the version of them.
+    private var hooksGeneration = 0
+    private var storeHooks = StatementHooks.State()
+    /// What SQLite is reporting to it.
+    private var traceMask: UInt32 = 0
+    /// When each statement that's running started, for profilers.
+    // SQLite measures in whole milliseconds, which is too coarse to be of much use
+    private var started = Dictionary<OpaquePointer, ContinuousClock.Instant>()
     
     /// A `readOnly` connection can only open a file that a store already has open.
-    init(location: Store.Location, readOnly: Bool = false) throws(SQLiteError) {
+    init(location: Store.Location, readOnly: Bool = false, hooks: StatementHooks? = nil) throws(SQLiteError) {
+        self.hooks = hooks
         let path: String
         var protection: Store.FileProtection?
         var protectedFile: URL?
@@ -137,6 +156,9 @@ internal final class Connection: SQLExecutor {
         sqlite3_close_v2(handle)
         self.handle = nil
         tracers.removeAll()
+        profilers.removeAll()
+        started.removeAll()
+        storeHooks = StatementHooks.State()
         changedTables.removeAll()
         onCommit = nil
         sharedChanges = nil
@@ -146,6 +168,7 @@ internal final class Connection: SQLExecutor {
     
     func withHandle<T>(_ perform: (OpaquePointer) throws -> T) throws(SQLiteError) -> T {
         guard let handle else { throw SQLiteError.closed }
+        syncHooks()
         defer { reportChanges() }
         do {
             return try perform(handle)
@@ -159,25 +182,77 @@ internal final class Connection: SQLExecutor {
     func register(_ tracer: @escaping StatementTracer) -> StatementTracerID {
         let id = UUID()
         tracers.append((id, tracer))
-        if tracers.count == 1 { startTracing() }
+        updateTracing()
         return id
     }
     
-    func unregister(_ id: StatementTracerID) {
-        tracers.removeAll { $0.id == id }
-        if tracers.isEmpty, let handle { sqlite3_trace_v2(handle, 0, nil, nil) }
+    func register(profiler: @escaping StatementProfiler) -> StatementProfilerID {
+        let id = UUID()
+        profilers.append((id, profiler))
+        updateTracing()
+        return id
     }
     
-    /// SQLite only allows one trace per connection, so this one calls every tracer.
-    private func startTracing() {
+    /// Unregisters a tracer or a profiler.
+    func unregister(_ id: UUID) {
+        tracers.removeAll { $0.id == id }
+        profilers.removeAll { $0.id == id }
+        updateTracing()
+    }
+    
+    /// Picks up changes to the store's tracers and profilers.
+    private func syncHooks() {
+        guard let hooks else { return }
+        let generation = hooks.currentGeneration
+        guard generation != hooksGeneration else { return }
+        hooksGeneration = generation
+        storeHooks = hooks.current
+        updateTracing()
+    }
+    
+    /// SQLite only allows one trace per connection, so this one calls every tracer and profiler, and asks for only what they need.
+    private func updateTracing() {
         guard let handle else { return }
+        var mask: UInt32 = 0
+        if tracers.isEmpty == false || storeHooks.tracers.isEmpty == false { mask |= UInt32(SQLITE_TRACE_STMT) }
+        // profiling needs to know when statements start too
+        if profilers.isEmpty == false || storeHooks.profilers.isEmpty == false { mask |= UInt32(SQLITE_TRACE_STMT | SQLITE_TRACE_PROFILE) }
+        if mask & UInt32(SQLITE_TRACE_PROFILE) == 0 { started.removeAll() }
+        guard mask != traceMask else { return }
+        traceMask = mask
+        guard mask != 0 else {
+            sqlite3_trace_v2(handle, 0, nil, nil)
+            return
+        }
         // unretained, because the connection closes the handle before it goes away
         let context = Unmanaged.passUnretained(self).toOpaque()
-        sqlite3_trace_v2(handle, UInt32(SQLITE_TRACE_STMT), { _, context, _, sql in
-            guard let context, let sql else { return 0 }
+        sqlite3_trace_v2(handle, mask, { kind, context, statement, detail in
+            guard let context else { return 0 }
             let connection = Unmanaged<Connection>.fromOpaque(context).takeUnretainedValue()
-            let text = String(cString: sql.assumingMemoryBound(to: CChar.self))
-            for tracer in connection.tracers { tracer.trace(text) }
+            switch Int32(kind) {
+                case SQLITE_TRACE_STMT:
+                    let now = ContinuousClock.now
+                    if connection.traceMask & UInt32(SQLITE_TRACE_PROFILE) != 0, let statement {
+                        // it's reported again as each trigger it fires starts
+                        let key = OpaquePointer(statement)
+                        if connection.started[key] == nil { connection.started[key] = now }
+                    }
+                    guard let detail, connection.tracers.isEmpty == false || connection.storeHooks.tracers.isEmpty == false else { return 0 }
+                    let text = String(cString: detail.assumingMemoryBound(to: CChar.self))
+                    // copied, so that one can unregister itself
+                    for tracer in connection.tracers { tracer.trace(text) }
+                    for tracer in connection.storeHooks.tracers { tracer.trace(text) }
+                case SQLITE_TRACE_PROFILE:
+                    let now = ContinuousClock.now
+                    guard let statement, let detail, let sql = sqlite3_sql(OpaquePointer(statement)) else { return 0 }
+                    let text = String(cString: sql)
+                    let measured = connection.started.removeValue(forKey: OpaquePointer(statement)).map { now - $0 }
+                    let duration = measured ?? .nanoseconds(detail.assumingMemoryBound(to: Int64.self).pointee)
+                    for profiler in connection.profilers { profiler.profile(text, duration) }
+                    for profiler in connection.storeHooks.profilers { profiler.profile(text, duration) }
+                default:
+                    break
+            }
             return 0
         }, context)
     }

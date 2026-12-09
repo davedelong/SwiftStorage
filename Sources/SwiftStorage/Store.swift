@@ -55,6 +55,8 @@ public actor Store {
     nonisolated internal let snapshots: LiveSnapshots
     /// Tells other processes about changes; nil if none of them can use the same database.
     nonisolated internal let notice: ChangeNotice?
+    /// The tracers and profilers, which every connection calls.
+    nonisolated private let hooks = StatementHooks()
     
     internal struct LiveOptions {
         /// How many values a live query loads at a time.
@@ -98,14 +100,14 @@ public actor Store {
         self.migrator = DefaultMigrator()
 
         do {
-            let connection = try OpenFile.connect(to: location)
+            let connection = try OpenFile.connect(to: location, hooks: hooks)
             self.connection = connection
             let changes = ChangeLog()
             self.changes = changes
-            let snapshots = LiveSnapshots(location: location, changes: changes)
+            let snapshots = LiveSnapshots(location: location, changes: changes, hooks: hooks)
             self.snapshots = snapshots
             if case .file(let url, let protection) = location, try connection.query("PRAGMA journal_mode") == [[.text("wal")]] {
-                self.readers = ReaderPool(url, protection: protection)
+                self.readers = ReaderPool(url, protection: protection, hooks: hooks)
             } else {
                 self.readers = nil
             }
@@ -156,6 +158,7 @@ public actor Store {
         isDestroyed = true
 
         notice?.stop()
+        hooks.removeAll()
         // the connections to the file are closed before it's deleted, and the store's last, since it could still be writing the log
         readers?.close()
         snapshots.close()
@@ -214,13 +217,30 @@ public actor Store {
         }
     }
 
-    /// Calls `tracer` for every statement the store runs, until it's unregistered.
-    internal func register(_ tracer: @escaping @Sendable (String) -> Void) -> StatementTracerID {
-        connection.register(tracer)
+    // MARK: - Tracing and profiling
+
+    /// Calls `tracer` with the SQL of every statement the store runs as it starts, until it's unregistered.
+    ///
+    /// The SQL has its parameters left as `?`. Statements that read can run at the same time, so `tracer` can be called on
+    /// several threads at once, and it mustn't use the store.
+    nonisolated public func register(_ tracer: @escaping @Sendable (String) -> Void) -> StatementTracerID {
+        hooks.register(tracer: tracer)
     }
 
-    internal func unregister(_ id: StatementTracerID) {
-        connection.unregister(id)
+    /// Calls `profiler` with the SQL of every statement the store runs once it's finished, and how long it took, until it's unregistered.
+    ///
+    /// The SQL is as it is for a tracer, and `profiler` is called the same way.
+    ///
+    /// ```swift
+    /// let profiler = store.register { sql, duration in print(duration, sql) }
+    /// ```
+    nonisolated public func register(profiler: @escaping @Sendable (String, Duration) -> Void) -> StatementProfilerID {
+        hooks.register(profiler: profiler)
+    }
+
+    /// Stops calling a tracer or profiler. Does nothing if it's already unregistered.
+    nonisolated public func unregister(_ id: UUID) {
+        hooks.unregister(id)
     }
     
     internal func execute(_ sql: String) throws(StoreError) {

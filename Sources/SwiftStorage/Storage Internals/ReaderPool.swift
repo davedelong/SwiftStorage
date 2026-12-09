@@ -17,8 +17,8 @@ internal final class ReaderPool: Sendable {
     private final class Reader: @unchecked Sendable {
         let connection: Connection
 
-        init(_ url: URL, protection: Store.FileProtection?) throws(SQLiteError) {
-            connection = try Connection(location: .file(url, protection: protection), readOnly: true)
+        init(_ url: URL, protection: Store.FileProtection?, hooks: StatementHooks?) throws(SQLiteError) {
+            connection = try Connection(location: .file(url, protection: protection), readOnly: true, hooks: hooks)
         }
     }
 
@@ -34,15 +34,17 @@ internal final class ReaderPool: Sendable {
 
     private let url: URL
     private let protection: Store.FileProtection?
+    private let hooks: StatementHooks?
     private let limit: Int
     private let state = Mutex(State())
 
     /// How many connections are open.
     var count: Int { state.withLock { $0.count } }
 
-    init(_ url: URL, protection: Store.FileProtection? = nil, limit: Int = 4) {
+    init(_ url: URL, protection: Store.FileProtection? = nil, hooks: StatementHooks? = nil, limit: Int = 4) {
         self.url = url
         self.protection = protection
+        self.hooks = hooks
         self.limit = limit
     }
 
@@ -84,7 +86,7 @@ internal final class ReaderPool: Sendable {
         do {
             // the files might be gone
             if state.withLock({ $0.isClosed }) { throw SQLiteError.closed }
-            let reader = try Reader(url, protection: protection)
+            let reader = try Reader(url, protection: protection, hooks: hooks)
             // it could have closed while this was opening
             if state.withLock({ $0.isClosed }) {
                 reader.connection.close()

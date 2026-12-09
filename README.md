@@ -236,6 +236,19 @@ Using a store after it's destroyed throws `StoreError.destroyed`, and its observ
 
 Only destroy a database that no other process is using. They can't be stopped, and what happens to them when its files are deleted depends on the system.
 
+### Tracing and Profiling
+
+To see the SQL a store runs, or how long it takes:
+
+```swift
+let tracer = store.register { sql in print(sql) }
+let profiler = store.register { sql, duration in print(duration, sql) }
+store.unregister(tracer)
+store.unregister(profiler)
+```
+
+A tracer is called as each statement starts, and a profiler once it's finished. The SQL has its parameters left as `?`. Reads can run at the same time, so they can be called on several threads at once, and they mustn't use the store.
+
 ## Identity
 
 A type that is `Identifiable` is uniquely referenced by its id in the database:

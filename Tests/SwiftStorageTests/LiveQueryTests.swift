@@ -209,7 +209,7 @@ struct LiveQueryTests {
         try await store.settle()
 
         let runs = Mutex(0)
-        let tracer = await store.register { sql in
+        let tracer = store.register { sql in
             if sql.hasPrefix("BEGIN DEFERRED") { runs.withLock { $0 += 1 } }
         }
         // keeps the main actor busy until everything's saved
@@ -220,7 +220,7 @@ struct LiveQueryTests {
         }
         waitSynchronously(saved)
         try await store.settle()
-        await store.unregister(tracer)
+        store.unregister(tracer)
 
         #expect(people.values.count == 53)
         // one that started during the saves, and one after it was delivered

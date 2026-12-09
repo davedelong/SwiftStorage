@@ -71,9 +71,9 @@ internal final class OpenFile: Sendable {
     }
 
     /// A connection to the database at `location`, for a store. Throws if another store already has it open.
-    static func connect(to location: Store.Location) throws(StoreError) -> sending Connection {
+    static func connect(to location: Store.Location, hooks: StatementHooks? = nil) throws(StoreError) -> sending Connection {
         do {
-            guard case .file(let url, _) = location else { return try Connection(location: location) }
+            guard case .file(let url, _) = location else { return try Connection(location: location, hooks: hooks) }
 
             // it's nobody else's job to make this one's folder
             if url == Store.Location.defaultURL {
@@ -84,7 +84,7 @@ internal final class OpenFile: Sendable {
             return try all.withLock { open in
                 if let id = ID(url), open.contains(id) { throw StoreError.alreadyOpen(url) }
 
-                let connection = try Connection(location: location)
+                let connection = try Connection(location: location, hooks: hooks)
                 guard let id = ID(url) else { throw SQLiteError(code: SQLITE_CANTOPEN, message: nil, handle: nil) }
                 open.insert(id)
                 connection.file = OpenFile(id: id)

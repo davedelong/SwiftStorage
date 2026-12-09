@@ -76,9 +76,9 @@ struct StatementTracerTests {
         let store = try await Fix.store()
         let recorder = Recorder()
 
-        let id = await store.register { sql in recorder.statements.withLock { $0.append(sql) } }
+        let id = store.register { sql in recorder.statements.withLock { $0.append(sql) } }
         _ = try await store.fetch(FixPerson.self) { $0.age > 30 }
-        await store.unregister(id)
+        store.unregister(id)
         let statements = recorder.statements.withLock { $0 }
         #expect(statements.contains { $0.contains("Q_FixPerson.age > ?1") })
 
