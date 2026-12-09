@@ -110,6 +110,43 @@ extension Store {
         }
     }
 
+    /// The stored value of `type` with this id; nil if there isn't one.
+    ///
+    /// ```swift
+    /// let ada = try await store.fetch(Person.self, id: "ada")
+    /// ```
+    nonisolated(nonsending) public func fetch<T: Identifiable>(_ type: T.Type = T.self, id: T.ID) async throws(StoreError) -> sending T? {
+        let values: Array<T> = try await fetchValues(ids: try schema.storedIDs(CollectionOfOne(id), of: type))
+        nonisolated(unsafe) let first = values.first
+        return first
+    }
+
+    /// The stored values of `type` with these ids, in the same order as the ids.
+    ///
+    /// ```swift
+    /// let people = try await store.fetch(Person.self, ids: ["ada", "grace"])
+    /// ```
+    ///
+    /// Ids that aren't stored are skipped, and a repeated id's value is only fetched once.
+    nonisolated(nonsending) public func fetch<T: Identifiable>(_ type: T.Type = T.self, ids: some Sequence<T.ID>) async throws(StoreError) -> sending Array<T> {
+        try await fetchValues(ids: try schema.storedIDs(ids, of: type))
+    }
+
+    // T isn't constrained, so that a conformance to Identifiable can be isolated to the caller's actor (see deleteValues)
+    private func fetchValues<T>(ids: Array<SQLiteValue>) throws(StoreError) -> sending Array<T> {
+        do {
+            let values = try connection.transaction(deferred: true) { executor in
+                var fetcher = ValueFetcher(schema: schema, executor: executor)
+                return try fetcher.fetchExisting(TypeDescriptor.for(T.self), ids: ids)
+            }
+            // see fetchAll: freshly built values share nothing with the store
+            nonisolated(unsafe) let fetched = values.map { $0 as! T }
+            return fetched
+        } catch {
+            throw .init(error)
+        }
+    }
+
     /// The first stored value of `type`, in the order given by `sort`.
     ///
     /// ```swift
@@ -236,6 +273,26 @@ extension Store {
         } catch {
             throw .init(error)
         }
+    }
+
+}
+
+extension Schema {
+
+    /// How `ids` are stored, without repeats. Throws if values of `type` can't be found by id.
+    internal func storedIDs<T: Identifiable>(_ ids: some Sequence<T.ID>, of type: T.Type) throws(StoreError) -> Array<SQLiteValue> {
+        let descriptor = TypeDescriptor.for(type)
+        guard directTable(for: descriptor.id) != nil else { throw .typeNotPartOfSchema(type) }
+        // a computed id isn't stored, so it's no more use here than it is in a filter
+        guard descriptor.isIdentifiable else { throw .unknownKeyPath(type, \T.id) }
+
+        var stored = Array<SQLiteValue>()
+        var seen = Set<SQLiteValue>()
+        for id in ids {
+            guard let value = SQLiteValue(primitive: id) else { throw .unsupportedValue(T.ID.self) }
+            if seen.insert(value).inserted { stored.append(value) }
+        }
+        return stored
     }
 
 }

@@ -37,6 +37,12 @@ internal struct ValueFetcher {
         return try build(type, ids: ids)
     }
 
+    /// The stored values of `type` with these ids, in the order given, except for ids that aren't stored.
+    mutating func fetchExisting(_ type: TypeDescriptor, ids: Array<SQLiteValue>) throws -> Array<Any> {
+        try load(type, ids: ids)
+        return try build(type, ids: ids.filter { rows.records[StoredRows.Key(type: type.id, id: $0)] != nil })
+    }
+
     private func build(_ type: TypeDescriptor, ids: Array<SQLiteValue>) throws -> Array<Any> {
         var builder = ValueBuilder(schema: schema, rows: rows)
         return try ids.map { try builder.construct(type, id: $0) }
