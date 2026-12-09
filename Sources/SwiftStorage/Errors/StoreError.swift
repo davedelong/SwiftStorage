@@ -28,6 +28,8 @@ public enum StoreError: Error {
     case cannotConstruct(_ type: any Any.Type, reason: String)
     /// A value can't be deleted, e.g. because another stored value requires it.
     case cannotDelete(_ type: any Any.Type, reason: String)
+    /// A value can't be updated, e.g. because its id would change.
+    case cannotUpdate(_ type: any Any.Type, reason: String)
     
     /// A filter names a property that isn't one of the type's stored fields, such as a computed property.
     case unknownKeyPath(_ type: any Any.Type, AnyKeyPath)
