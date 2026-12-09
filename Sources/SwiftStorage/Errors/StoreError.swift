@@ -13,9 +13,6 @@ public enum StoreError: Error {
     
     case sqlite(SQLiteError)
     
-    /// Another store in this process has the database file open.
-    case alreadyOpen(URL)
-    
     /// The database file can't be used right now, because of its `FileProtection`. It can be once the device is unlocked.
     case fileProtected(URL)
     

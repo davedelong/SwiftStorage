@@ -303,9 +303,10 @@ enum ReadmeExamples {
             do {
                 let store = try Store(storing: Book.self, location: .file(url))
                 try await store.save(books[0])
-                #expect(throws: StoreError.self) { try Store.destroy(at: .file(url)) }
+                try await Store.destroy(at: .file(url))
+                // it destroyed the store that had it open
+                await #expect(throws: StoreError.self) { try await store.save(books[0]) }
             }
-            try Store.destroy(at: .file(url))
             #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) == false)
             // the store in memory
             try await store.destroy()

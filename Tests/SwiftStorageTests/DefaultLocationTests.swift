@@ -77,14 +77,12 @@ struct DefaultLocationTests {
     }
 
     @Test
-    func onlyOneStoreCanUseIt() async throws {
+    func severalStoresCanUseIt() async throws {
         try await withApplicationSupport { _ in
             let store = try Store(storing: DefaultThing.self)
-            #expect { try Store(storing: DefaultThing.self) } throws: { error in
-                if case .alreadyOpen? = error as? StoreError { return true }
-                return false
-            }
-            withExtendedLifetime(store) { }
+            let other = try Store(storing: DefaultThing.self)
+            try await store.save(DefaultThing(id: 7))
+            #expect(try await other.fetchAll(DefaultThing.self).contains(DefaultThing(id: 7)))
         }
     }
 

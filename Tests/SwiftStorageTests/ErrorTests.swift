@@ -61,7 +61,7 @@ struct ErrorTests {
     func storeErrorsWrapOtherErrors() {
         if case .schema(.emptySchema) = StoreError(SchemaError.emptySchema) { } else { Issue.record("not a schema error") }
         if case .sqlite(let error) = StoreError(SQLiteError(code: 1, message: "x", handle: nil)), error.message == "x" { } else { Issue.record("not a SQLite error") }
-        if case .alreadyOpen = StoreError(StoreError.alreadyOpen(URL(filePath: "/x"))) { } else { Issue.record("wrapped again") }
+        if case .fileProtected = StoreError(StoreError.fileProtected(URL(filePath: "/x"))) { } else { Issue.record("wrapped again") }
         if case .unknown(let error) = StoreError(CancellationError()), error is CancellationError { } else { Issue.record("not unknown") }
     }
 

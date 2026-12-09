@@ -229,10 +229,10 @@ To close a store and delete its database:
 
 ```swift
 try await store.destroy()
-try Store.destroy(at: .file(url))
+try await Store.destroy(at: .file(url))
 ```
 
-Using a store after it's destroyed throws `StoreError.destroyed`, and its observed queries stop updating, keeping the values they had. Opening a new store at the same location starts out empty. `Store.destroy(at:)` deletes a database without opening it, and throws `StoreError.alreadyOpen` if a store in this process has it open. Either way, it's fine if there's nothing to delete.
+Using a store after it's destroyed throws `StoreError.destroyed`, and its observed queries stop updating, keeping the values they had. Opening a new store at the same location starts out empty. `Store.destroy(at:)` deletes a database without opening it. Either way, every store in this process that has the database open is destroyed along with it, and it's fine if there's nothing to delete.
 
 Only destroy a database that no other process is using. They can't be stopped, and what happens to them when its files are deleted depends on the system.
 
@@ -339,15 +339,14 @@ Anything else, such as changing the type of an `id` (other than from one integer
 
 SQLite stores every integer the same way, so each integer column records which Swift type it holds with a named `CHECK` constraint, such as `CONSTRAINT Int8 CHECK (x BETWEEN -128 AND 127)`. A `Float` or `Double` column records which it is the same way. That's how a change is noticed, and it also keeps a value that doesn't fit from being stored some other way, like with the `sqlite3` tool. Tables made by earlier versions of SwiftStorage don't record this, so changing one of their integers to a smaller one isn't noticed until fetching a value that doesn't fit throws an error, and changing a `Double` to a `Float` rounds the values that are fetched. A table starts recording it when some other change rebuilds it.
 
-## Other Processes
+## Several Stores
 
-Several processes, such as an app and its extensions, can each have a store with the same database file. When one of them changes something, observed queries in the others are updated.
+Several stores can have the same database file open, whether they're in one process or in several, such as an app and its extensions. When one of them changes something, observed queries in the others are updated. Each has its own connections, so while one is writing, the others wait for it. If they ask for different `FileProtection`, the file has whichever the last one to open it asked for.
 
 This needs a table named `SwiftStorage_changes`, where each store notes what it has changed. A change made in some other way, like with the `sqlite3` tool, is found the next time a store in that process saves something or is told of a change.
 
 ## Caveats
 
-- Only one `Store` in a process can have a particular database file open, including the default one
 - Some changes to types can't be migrated; see [Migration](#migration)
 - Deletion logic may change
     - if you delete an `Identifiable` object that is referenced by another type, should that deletion A) fail, because the other object requires it (current behavior) or B) also delete the other object?

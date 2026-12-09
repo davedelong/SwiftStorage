@@ -76,7 +76,7 @@ struct DestroyTests {
         // a journal from some other time
         try Data([1]).write(to: URL(filePath: file.path(percentEncoded: false) + "-journal"))
         #expect(exists())
-        try Store.destroy(at: location)
+        try await Store.destroy(at: location)
         for suffix in ["", "-wal", "-shm", "-journal"] { #expect(exists(suffix) == false) }
         #expect(try others() == ["unrelated"])
     }
@@ -93,28 +93,49 @@ struct DestroyTests {
     }
 
     @Test
-    func destroyingNothing() throws {
-        try Store.destroy(at: location)
-        try Store.destroy(at: location)
-        try Store.destroy(at: .memory)
-        try Store.destroy(at: .file(file.appending(path: "no/such/folder.db")))
+    func destroyingNothing() async throws {
+        try await Store.destroy(at: location)
+        try await Store.destroy(at: location)
+        try await Store.destroy(at: .memory)
+        try await Store.destroy(at: .file(file.appending(path: "no/such/folder.db")))
         #expect(exists() == false)
     }
 
     @Test
     func destroyingAFileThatIsOpen() async throws {
         let store = try await open()
-        do {
-            try Store.destroy(at: location)
-            Issue.record("It's open")
-        } catch StoreError.alreadyOpen(let url) {
-            #expect(url == file)
-        }
         // however it's named
         let other = URL(filePath: file.deletingLastPathComponent().path(percentEncoded: false) + "/./store.db")
-        #expect(throws: StoreError.self) { try Store.destroy(at: .file(other)) }
-        #expect(exists())
-        #expect(try await store.fetchAll(DoomedThing.self).count == 1)
+        try await Store.destroy(at: .file(other))
+        for suffix in ["", "-wal", "-shm"] { #expect(exists(suffix) == false) }
+        await #expect(throws: StoreError.self) { try await store.fetchAll(DoomedThing.self) }
+        // a new one starts out empty
+        let new = try Store(storing: DoomedThing.self, location: location)
+        #expect(try await new.fetchAll(DoomedThing.self).isEmpty)
+    }
+
+    @Test
+    @MainActor func destroyingOneOfSeveralStores() async throws {
+        let store = try await open()
+        let other = try Store(storing: DoomedThing.self, location: location)
+        let third = try Store(storing: DoomedThing.self, location: location)
+        let things = other.observeAll(DoomedThing.self)
+        try await until { things.values.count == 1 }
+
+        try await store.destroy()
+        #expect(exists() == false)
+        for each in [store, other, third] {
+            await #expect {
+                try await each.save(DoomedThing(id: 2, name: "two", tags: []))
+            } throws: { error in
+                guard case .destroyed = error as? StoreError else { return false }
+                return true
+            }
+        }
+        // destroying the others does nothing more
+        try await other.destroy()
+        #expect(things.values.count == 1)
+        #expect(exists() == false)
     }
 
     @Test
@@ -126,7 +147,7 @@ struct DestroyTests {
                 withExtendedLifetime(store) { }
             }
             #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
-            try Store.destroy(at: .default)
+            try await Store.destroy(at: .default)
             #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) == false)
             // its folder is left
             #expect(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path(percentEncoded: false)))
@@ -139,7 +160,7 @@ struct DestroyTests {
         let folder = file.deletingLastPathComponent().path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder) }
-        #expect(throws: StoreError.self) { try Store.destroy(at: location) }
+        await #expect(throws: StoreError.self) { try await Store.destroy(at: location) }
         #expect(exists())
     }
 

@@ -92,7 +92,7 @@ public actor Store {
 
     /// Opens (or creates) the database at `location` and creates any of the schema's tables that don't exist yet.
     ///
-    /// Only one store in a process can have a file open. Opening it again throws `StoreError.alreadyOpen` until the first store is deallocated.
+    /// Any number of stores can have the same file open, in this process or others, and each sees what the others change.
     public init(schema: Schema, location: Location = .default) throws(StoreError) {
         self.schema = schema
         self.location = location
@@ -132,6 +132,7 @@ public actor Store {
             throw .init(error)
         }
         
+        connection.file?.store = self
         notice?.listen { [weak self] in
             guard let self else { return }
             Task { await self.findOtherChanges() }
@@ -142,18 +143,25 @@ public actor Store {
 
     /// Deletes the database at `location`: its file, and the ones SQLite keeps beside it.
     ///
-    /// It's fine if there isn't one. An in-memory location has nothing to delete. If a store in this process has the file open,
-    /// this throws `StoreError.alreadyOpen`; use that store's `destroy()` instead.
-    public static func destroy(at location: Location) throws(StoreError) {
+    /// Every store in this process that has the file open is destroyed first, as `destroy()` would be; stores in other processes aren't.
+    /// It's fine if there isn't a file. An in-memory location has nothing to delete.
+    public static func destroy(at location: Location) async throws(StoreError) {
         guard case .file(let url, _) = location else { return }
-        try OpenFile.delete(url)
+        try await OpenFile.delete(url)
     }
 
-    /// Closes the store and deletes its database, as `destroy(at:)` does.
+    /// Closes the store and deletes its database, as `destroy(at:)` does, along with every other store in this process that has it open.
     ///
-    /// Afterwards, using the store throws `StoreError.destroyed`, and observed queries stop updating. A new store can be opened at
-    /// the same location, and starts out empty. Destroying a store again does nothing.
-    public func destroy() throws(StoreError) {
+    /// Afterwards, using any of those stores throws `StoreError.destroyed`, and their observed queries stop updating. A new store can be
+    /// opened at the same location, and starts out empty. Destroying a store again does nothing.
+    public func destroy() async throws(StoreError) {
+        guard isDestroyed == false else { return }
+        close()
+        try await Store.destroy(at: location)
+    }
+
+    /// Closes the store for good, before its database is deleted.
+    internal func close() {
         guard isDestroyed == false else { return }
         isDestroyed = true
 
@@ -163,9 +171,8 @@ public actor Store {
         readers?.close()
         snapshots.close()
         connection.close()
-        guard case .file(let url, _) = location, let file = connection.file else { return }
-        defer { connection.file = nil }
-        try file.delete(url)
+        // so the file can be deleted
+        connection.file = nil
     }
 
     /// Updates live queries if another process has changed what they're of.
