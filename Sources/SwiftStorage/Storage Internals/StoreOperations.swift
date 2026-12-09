@@ -71,7 +71,8 @@ internal struct StoreOperations {
 
     private func ids<T>(_ fetch: Fetch<T>) throws -> Array<SQLiteValue> {
         let select = try schema.idSelect(fetch)
-        return try executor.query(select.sql, select.bindings).compactMap(\.first)
+        let type = TypeDescriptor.for(T.self)
+        return try executor.query(select.sql, select.bindings).map { type.id(fromColumns: $0) }
     }
 
     // MARK: - Writing
@@ -120,7 +121,7 @@ internal struct StoreOperations {
     func update<T>(_ fetch: Fetch<T>, _ change: (inout T) throws -> Void) throws -> Int {
         let type = TypeDescriptor.for(T.self)
         let ids = try ids(fetch)
-        guard let idField = type.idField else {
+        guard type.isIdentifiable else {
             throw StoreError.cannotUpdate(T.self, reason: "its id isn't stored, so its row can't be found")
         }
         // a value that's held by several others could be changed through any of them, so those have to see each other's changes
@@ -134,7 +135,7 @@ internal struct StoreOperations {
             for (id, fetched) in zip(batch, try fetcher.fetch(type, ids: batch)) {
                 var value = fetched as! T
                 try change(&value)
-                guard (value as Any)[keyPath: idField.keyPath].flatMap({ SQLiteValue(primitive: $0) }) == id else {
+                guard type.storedID(of: value) == id else {
                     throw StoreError.cannotUpdate(T.self, reason: "its id can't be changed")
                 }
                 try inserter.add(value, as: type)
@@ -157,7 +158,8 @@ extension Schema {
             return .bindParameter(.nth(bindings.count))
         }
 
-        var select = Select(selectCore: .select(resultColumns: [.expression(expression: .columnName(nil, table.tableName, "id"))],
+        let columns = table.sqlNames("id").map { ResultColumn.expression(expression: .columnName(nil, table.tableName, $0)) }
+        var select = Select(selectCore: .select(resultColumns: List(columns),
                                                 source: .from(from: compiled.from, where: compiled.condition)))
         select.orderBy = OrderBy(terms: List(compiled.orderBy + [OrderingTerm(expression: .columnName(nil, table.tableName, "rowid"))]))
         if fetch.limit != nil || fetch.offset > 0 {
@@ -181,7 +183,7 @@ extension Schema {
         var stored = Array<SQLiteValue>()
         var seen = Set<SQLiteValue>()
         for id in ids {
-            guard let value = SQLiteValue(primitive: id) else { throw .unsupportedValue(T.ID.self) }
+            guard let value = SQLiteValue(id: id) else { throw .unsupportedValue(T.ID.self) }
             if seen.insert(value).inserted { stored.append(value) }
         }
         return stored

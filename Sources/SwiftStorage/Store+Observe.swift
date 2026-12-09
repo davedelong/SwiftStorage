@@ -141,7 +141,7 @@ extension Store {
         let snapshots = snapshots
         return try await read { operations in
             let (schema, executor) = (operations.schema, operations.executor)
-            let ids = try executor.query(query.sql, query.bindings).compactMap(\.first)
+            let ids = try executor.query(query.sql, query.bindings).map { query.type.id(fromColumns: $0) }
 
             if usingSnapshot == false || ids.count <= batchSize {
                 var fetcher = ValueFetcher(schema: schema, executor: executor)

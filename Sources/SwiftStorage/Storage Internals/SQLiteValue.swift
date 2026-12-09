@@ -15,6 +15,8 @@ internal enum SQLiteValue: Hashable, Sendable {
     case real(Double)
     case text(String)
     case blob(Data)
+    /// An id that's stored in several columns, which are bound and read separately. See `CompositeID.swift`.
+    case tuple(Array<SQLiteValue>)
     /// Not stored: a filter's regex, only ever bound to a statement.
     case regex(FilterRegex)
     /// Not stored: a Swift function a filter calls, only ever bound to a statement.
@@ -96,6 +98,8 @@ extension SQLiteValue {
                 return regex.bind(to: statement, at: index)
             case .function(let function):
                 return function.bind(to: statement, at: index)
+            case .tuple:
+                return SQLITE_MISMATCH
         }
     }
 
@@ -113,7 +117,7 @@ extension SQLiteValue {
             case .blob(let d):
                 if d.isEmpty { return sqlite3_result_zeroblob(context, 0) }
                 d.withUnsafeBytes { sqlite3_result_blob(context, $0.baseAddress, Int32($0.count), SQLITE_TRANSIENT) }
-            case .regex, .function:
+            case .regex, .function, .tuple:
                 sqlite3_result_error(context, "A filter's functions can only be bound", -1)
         }
     }
@@ -201,6 +205,8 @@ extension SQLiteValue {
                 }
             case .blob(let d):
                 if type is Data.Type { return d }
+            case .tuple(let parts):
+                return SQLiteValue.decode(parts, as: type)
             case .null, .regex, .function:
                 return nil
         }

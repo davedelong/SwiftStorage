@@ -88,6 +88,12 @@ internal struct TypeDescriptor: Identifiable, Equatable, Hashable, Sendable {
         }
     }
     
+    /// The transitive types that could need tables of their own, which an id doesn't.
+    var storedTypes: Array<TypeDescriptor> {
+        guard let fields, let idField else { return transitiveTypes }
+        return fields.filter { $0 != idField }.map(\.type)
+    }
+    
     var isValid: Bool {
         if case .unknown = kind { return false }
         return true

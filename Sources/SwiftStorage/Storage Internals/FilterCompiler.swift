@@ -76,7 +76,7 @@ internal struct FilterCompiler {
     }
 
     private mutating func term(for sort: Sort<some Any>) throws(StoreError) -> OrderingTerm {
-        let resolved = try operand(sort.operand)
+        let resolved = try resolve(sort.operand)
         if let (owner, field) = resolved.related?.origin {
             throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "a relationship can only be sorted by one of its properties")
         }
@@ -102,8 +102,38 @@ internal struct FilterCompiler {
         var canBeNull = false
         /// Set when this is a dictionary's key and value, which are the only properties it has.
         var entry: Entry? = nil
+        /// Set when this is an id that's a struct, or part of one. It's in the columns whose names start with this.
+        var prefix: String? = nil
 
-        var id: Expression { .columnName(nil, alias, "id") }
+        /// The columns of its id.
+        var id: Array<Expression> { FilterCompiler.columns("id", holding: type, in: alias) }
+
+        func column(_ name: String) -> Expression { .columnName(nil, alias, Name((prefix ?? "") + name)) }
+    }
+
+    /// The columns of `alias` that hold a value of `type`, or a reference to one.
+    private static func columns(_ name: Name<Column>, holding type: TypeDescriptor, in alias: Name<Table>?) -> Array<Expression> {
+        type.idColumns(name).map { .columnName(nil, alias, $0) }
+    }
+    private func columns(_ name: Name<Column>, holding type: TypeDescriptor, in alias: Name<Table>?) -> Array<Expression> {
+        FilterCompiler.columns(name, holding: type, in: alias)
+    }
+
+    /// The condition that two ids are the same.
+    private func equal(_ left: Array<Expression>, _ right: Array<Expression>) -> Expression {
+        .all(zip(left, right).map { $0 == $1 })
+    }
+
+    /// The same, where two nils are the same too.
+    private func identical(_ left: Array<Expression>, _ right: Array<Expression>) -> Expression {
+        .all(zip(left, right).map { .equals($0, negated: false, distinct: false, from: $1) })
+    }
+
+    /// The part of `scope` that `field` is, if it's a struct stored in its columns.
+    private func inlineScope(_ field: TypeDescriptor.Field, in scope: Scope) -> Scope? {
+        guard field.type.isComposite, scope.prefix != nil || field == scope.type.idField else { return nil }
+        return Scope(type: field.type.resolvedTypeDescriptor, alias: scope.alias, level: scope.level, canBeNull: scope.canBeNull,
+                     prefix: (scope.prefix ?? "") + field.name + "_")
     }
 
     /// One element of a dictionary: a row of its join table.
@@ -185,7 +215,7 @@ internal struct FilterCompiler {
 
         let table = try joinTable(for: field, of: scope)
         let alias = nextAliases().row
-        let on = Expression.columnName(nil, alias, "owner") == scope.id
+        let on = equal(columns("owner", holding: scope.type, in: alias), scope.id)
         queries[scope.level].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
                                                                   tableOrSubquery: aliased(table, as: alias),
                                                                   joinConstraint: .on(on)))
@@ -208,7 +238,7 @@ internal struct FilterCompiler {
 
         let table = try joinTable(for: field, of: scope)
         let alias = nextAliases().row
-        let owned = Expression.columnName(nil, alias, "owner") == scope.id
+        let owned = equal(columns("owner", holding: scope.type, in: alias), scope.id)
         let on: Expression
         switch component {
             case .key(.value(let value)):
@@ -219,7 +249,7 @@ internal struct FilterCompiler {
                 // its own alias, since the one for the target (t…) may be joined too
                 let others = Name<Table>("l" + alias.value.dropFirst())
                 let order = Expression.columnName(nil, others, "order")
-                var position = selectOne(from: .tables([aliased(table, as: others)]), where: .columnName(nil, others, "owner") == scope.id)
+                var position = selectOne(from: .tables([aliased(table, as: others)]), where: equal(columns("owner", holding: scope.type, in: others), scope.id))
                 if case .index(let index) = component {
                     // counted, since deleting an element leaves a gap in the order
                     position.resultColumns = [.expression(expression: order)]
@@ -248,6 +278,7 @@ internal struct FilterCompiler {
 
     /// Joins the type a to-one relationship refers to, once per query, and returns its scope.
     private mutating func hop(_ field: TypeDescriptor.Field, from scope: Scope) throws(StoreError) -> Scope {
+        if let inline = inlineScope(field, in: scope) { return inline }
         let row = try joinRow(field, of: scope)
         return try joinTarget(of: row, in: scope.level, type: field.type.resolvedTypeDescriptor, canBeNull: scope.canBeNull || field.type.isOptional)
     }
@@ -259,7 +290,7 @@ internal struct FilterCompiler {
         guard let table = schema.directTable(for: type.id) else { throw .typeNotPartOfSchema(type.rawType) }
         // the target shares the row's number: j3 → t3
         let alias = Name<Table>("t" + row.value.dropFirst())
-        let on = Expression.columnName(nil, alias, "id") == .columnName(nil, row, "value")
+        let on = equal(columns("id", holding: type, in: alias), columns("value", holding: type, in: row))
         queries[level].joins.append(Join.JoinsElement(joinOperator: .join(kind: .left),
                                                                   tableOrSubquery: aliased(table, as: alias),
                                                                   joinConstraint: .on(on)))
@@ -300,9 +331,9 @@ internal struct FilterCompiler {
 
             case .compare(let lhs, let op, let rhs):
                 if let related = try relatedComparison(lhs, op, rhs) { return related }
-                let l = try operand(lhs)
+                let l = try resolve(lhs)
                 try requireNilComparison(l, against: rhs)
-                let r = try operand(rhs)
+                let r = try resolve(rhs)
                 try requireNilComparison(r, against: lhs)
                 return comparison(l.expression, op, r.expression)
 
@@ -360,6 +391,8 @@ internal struct FilterCompiler {
         case keyed(owner: Scope, field: TypeDescriptor.Field, row: Name<Table>)
         /// The collection element a filter starts from, when it's a stored type.
         case element(Scope)
+        /// An id that's a struct, or part of one.
+        case inline(Scope)
         case record(TypeDescriptor, RecordValue)
     }
 
@@ -375,11 +408,17 @@ internal struct FilterCompiler {
                 switch try resolve(path).related {
                     case .field(let owner, let field)?: return .related(owner: owner, field: field)
                     case .keyed(let owner, let field, let row)?: return .keyed(owner: owner, field: field, row: row)
+                    case .inline(let owner, let field)?: return side(field, of: owner)
                     case nil: return nil
                 }
             default:
                 return nil
         }
+    }
+
+    /// The side that a stored value held by another one is.
+    private func side(_ field: TypeDescriptor.Field, of owner: Scope) -> Side {
+        inlineScope(field, in: owner).map { .inline($0) } ?? .related(owner: owner, field: field)
     }
 
     /// `==` or `!=` between stored values: Identifiable ones by id, others field by field.
@@ -402,18 +441,19 @@ internal struct FilterCompiler {
         switch side {
             case .related(_, let field): return field.type.resolvedTypeDescriptor
             case .keyed(_, let field, _): return elementType(of: field)
-            case .element(let scope): return scope.type
+            case .element(let scope), .inline(let scope): return scope.type
             case .record(let type, _): return type
         }
     }
 
     /// The id of the row a side refers to; NULL for a nil relationship.
-    private mutating func identity(of side: Side) throws(StoreError) -> Expression {
+    private mutating func identity(of side: Side) throws(StoreError) -> Array<Expression> {
         switch side {
-            case .related(let owner, let field): return .columnName(nil, try joinRow(field, of: owner), "value")
-            case .keyed(_, _, let row): return .columnName(nil, row, "value")
+            case .related(let owner, let field): return columns("value", holding: storedType(of: side), in: try joinRow(field, of: owner))
+            case .keyed(_, _, let row): return columns("value", holding: storedType(of: side), in: row)
             case .element(let scope): return scope.id
-            case .record(_, .identity(let id)): return bind(id)
+            case .record(_, .identity(let id)): return id.columns.map { bind($0) }
+            case .inline(let scope): throw .unsupportedValue(scope.type.rawType)
             case .record(let type, .fields):
                 throw .unsupportedValue(type.rawType)
         }
@@ -423,15 +463,23 @@ internal struct FilterCompiler {
     private mutating func target(of side: Side) throws(StoreError) -> (scope: Scope, presence: Expression?) {
         switch side {
             case .related(let owner, let field):
-                let row = try joinRow(field, of: owner)
-                return (try hop(field, from: owner), .columnName(nil, row, "value"))
+                let presence = try identity(of: side)[0]
+                return (try hop(field, from: owner), presence)
             case .keyed(let owner, let field, let row):
-                return (try joinTarget(of: row, in: owner.level, type: elementType(of: field), canBeNull: true), .columnName(nil, row, "value"))
+                let presence = try identity(of: side)[0]
+                return (try joinTarget(of: row, in: owner.level, type: elementType(of: field), canBeNull: true), presence)
             case .element(let scope):
                 return (scope, nil)
+            case .inline(let scope):
+                return (scope, scope.canBeNull ? presence(of: scope) : nil)
             case .record(let type, _):
                 throw .unsupportedValue(type.rawType)
         }
+    }
+
+    /// One of the columns of an id, which are either all NULL or none of them are.
+    private func presence(of inline: Scope) -> Expression {
+        inline.column(inline.type.parts?.first?.name ?? "")
     }
 
     private mutating func matches(_ l: Side, _ r: Side) throws(StoreError) -> Expression {
@@ -440,7 +488,7 @@ internal struct FilterCompiler {
                 throw .unsupportedValue(storedType(of: l).rawType)
 
             case (.record(_, .identity), _), (_, .record(_, .identity)):
-                return .equals(try identity(of: l), negated: false, distinct: false, from: try identity(of: r))
+                return identical(try identity(of: l), try identity(of: r))
 
             case (.record(_, .fields(let fields)), let other), (let other, .record(_, .fields(let fields))):
                 let (scope, presence) = try target(of: other)
@@ -452,7 +500,7 @@ internal struct FilterCompiler {
             default:
                 let type = storedType(of: l)
                 if type.isIdentifiable {
-                    return .equals(try identity(of: l), negated: false, distinct: false, from: try identity(of: r))
+                    return identical(try identity(of: l), try identity(of: r))
                 }
                 let (left, leftPresence) = try target(of: l)
                 let (right, rightPresence) = try target(of: r)
@@ -478,18 +526,18 @@ internal struct FilterCompiler {
             }
             switch value {
                 case .record(let type, let record):
-                    conditions.append(try matches(.related(owner: scope, field: field), .record(type, record)))
+                    conditions.append(try matches(side(field, of: scope), .record(type, record)))
                 case .value(.null) where field.type.isComposite:
-                    conditions.append(.isNull(.columnName(nil, try joinRow(field, of: scope), "value")))
+                    conditions.append(.isNull(try identity(of: .related(owner: scope, field: field))[0]))
                 case .value(let v):
-                    conditions.append(.equals(.columnName(nil, scope.alias, Name(name)), negated: false, distinct: false, from: bind(v)))
+                    conditions.append(.equals(scope.column(name), negated: false, distinct: false, from: bind(v)))
                 case .unsupported(let type):
                     throw .unsupportedValue(type.rawType)
                 default:
                     throw .unsupportedKeyPath(scope.type.rawType, field: name, reason: "it can't be compared")
             }
         }
-        return conditions.dropFirst().reduce(conditions.first ?? .literalValue(.true)) { $0 && $1 }
+        return .all(conditions)
     }
 
     /// Every field of the value in `left` equals the same field of the value in `right`.
@@ -500,13 +548,12 @@ internal struct FilterCompiler {
                 throw .unsupportedKeyPath(type.rawType, field: field.name, reason: "a value holding a collection can't be compared")
             }
             if field.type.isComposite {
-                conditions.append(try matches(.related(owner: left, field: field), .related(owner: right, field: field)))
+                conditions.append(try matches(side(field, of: left), side(field, of: right)))
             } else {
-                let name = Name<Column>(field.name)
-                conditions.append(.equals(.columnName(nil, left.alias, name), negated: false, distinct: false, from: .columnName(nil, right.alias, name)))
+                conditions.append(.equals(left.column(field.name), negated: false, distinct: false, from: right.column(field.name)))
             }
         }
-        return conditions.dropFirst().reduce(conditions.first ?? .literalValue(.true)) { $0 && $1 }
+        return .all(conditions)
     }
 
     private mutating func bind(_ value: SQLiteValue) -> Expression {
@@ -559,7 +606,7 @@ internal struct FilterCompiler {
         if values.contains(where: { if case .record = $0 { return true } else { return false } }) {
             return try expression(for: .or(values.map { .compare(lhs, .equal, $0) }))
         }
-        let l = try operand(lhs)
+        let l = try resolve(lhs)
 
         var includesNil = false
         var list = Array<Expression>()
@@ -659,9 +706,9 @@ internal struct FilterCompiler {
                 let table = try joinTable(for: field, of: scope)
                 let row = nextAliases().row
                 // IN, so an owner whose collection holds the value twice is still one element
-                var owners = selectOne(from: .tables([aliased(table, as: row)]), where: .columnName(nil, row, "value") == identity)
-                owners.resultColumns = [.expression(expression: .columnName(nil, row, "owner"))]
-                return try query(owner, named: name, owned: { .inStatement($0.id, negated: false, owners) }, body)
+                var owners = selectOne(from: .tables([aliased(table, as: row)]), where: equal(columns("value", holding: storedType(of: side), in: row), identity))
+                owners.resultColumns = List(columns("owner", holding: owner, in: row).map { .expression(expression: $0) })
+                return try query(owner, named: name, owned: { .inStatement(.row($0.id), negated: false, owners) }, body)
 
             default:
                 return try query(try elements(of: collection), named: name, body)
@@ -695,7 +742,7 @@ internal struct FilterCompiler {
             guard let target = schema.directTable(for: type.id) else { throw .typeNotPartOfSchema(type.rawType) }
             query = Query(root: Scope(type: type, alias: aliases.target, level: queries.count), name)
             // every row refers to an element, so this join can be inner
-            let on = Expression.columnName(nil, aliases.target, "id") == .columnName(nil, aliases.row, elements.column)
+            let on = equal(columns("id", holding: type, in: aliases.target), columns(elements.column, holding: type, in: aliases.row))
             query.joins.append(Join.JoinsElement(joinOperator: .join, tableOrSubquery: aliased(target, as: aliases.target), joinConstraint: .on(on)))
         } else {
             let value = Expression.columnName(nil, aliases.row, elements.column)
@@ -707,7 +754,7 @@ internal struct FilterCompiler {
         let finished = queries.removeLast()
 
         let join = Join(tableOrSubquery: aliased(table, as: aliases.row), joins: finished.joins.isEmpty ? nil : List(finished.joins))
-        return ElementQuery(result: result, from: .join(join), owned: .columnName(nil, aliases.row, "owner") == elements.owner.id)
+        return ElementQuery(result: result, from: .join(join), owned: equal(columns("owner", holding: elements.owner.type, in: aliases.row), elements.owner.id))
     }
 
     /// `EXISTS` for "some element matches"; `NOT EXISTS` an element that doesn't, for "every element matches".
@@ -758,15 +805,31 @@ internal struct FilterCompiler {
         case field(owner: Scope, field: TypeDescriptor.Field)
         /// The value for one key of `owner`'s dictionary `field`, or one element of its array, whose row is `row`.
         case keyed(owner: Scope, field: TypeDescriptor.Field, row: Name<Table>)
+        /// An id of `owner`'s type that's a struct, or part of one.
+        case inline(owner: Scope, field: TypeDescriptor.Field)
 
         var origin: (Scope, TypeDescriptor.Field) {
             switch self {
-                case .field(let owner, let field), .keyed(let owner, let field, _): return (owner, field)
+                case .field(let owner, let field), .keyed(let owner, let field, _), .inline(let owner, let field): return (owner, field)
             }
         }
     }
 
+    /// An operand whose value is a single expression.
     private mutating func operand(_ operand: FilterOperand) throws(StoreError) -> ResolvedOperand {
+        let resolved = try resolve(operand)
+        if let related = resolved.related {
+            let (owner, field) = related.origin
+            let type: TypeDescriptor = if case .keyed = related { elementType(of: field) } else { field.type }
+            if inlineScope(field, in: owner) != nil || type.idParts != nil {
+                throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "its id is stored as several values, so only its properties can be used here")
+            }
+        }
+        return resolved
+    }
+
+    /// An operand that might only be comparable to nil or another stored value.
+    private mutating func resolve(_ operand: FilterOperand) throws(StoreError) -> ResolvedOperand {
         switch operand {
             case .value(let value):
                 return ResolvedOperand(expression: bind(value), canBeNull: value == .null)
@@ -862,7 +925,7 @@ internal struct FilterCompiler {
                 throw .unsupportedKeyPath(owner.type.rawType, field: field.name, reason: "only a stored dictionary or array can be looked up by key or index")
             }
             let row = try joinElement(last, of: field, in: owner)
-            let expression = Expression.columnName(nil, row, "value")
+            let expression = columns("value", holding: value, in: row)[0]
             if value.isComposite {
                 return ResolvedOperand(expression: expression, canBeNull: true, related: .keyed(owner: owner, field: field, row: row))
             }
@@ -881,7 +944,8 @@ internal struct FilterCompiler {
         let scope = try follow(path.dropping(last: 1))
         if let entry = scope.entry {
             guard let column = half(lastKeyPath, of: entry) else { throw .unknownKeyPath(scope.type.rawType, lastKeyPath) }
-            var resolved = ResolvedOperand(expression: .columnName(nil, entry.row, column), canBeNull: false)
+            let holding = column == "value" ? entry.value : entry.key
+            var resolved = ResolvedOperand(expression: columns(column, holding: holding, in: entry.row)[0], canBeNull: false)
             if column == "value", entry.value.isComposite {
                 // the value is in this query, even though the dictionary's owner may not be
                 resolved.related = .keyed(owner: Scope(type: entry.owner, alias: nil, level: scope.level), field: entry.field, row: entry.row)
@@ -894,14 +958,18 @@ internal struct FilterCompiler {
             throw .unsupportedKeyPath(scope.type.rawType, field: field.name, reason: "collections can only be filtered with contains, allSatisfy, count or isEmpty")
         }
         if type.isComposite {
+            if let inline = inlineScope(field, in: scope) {
+                return ResolvedOperand(expression: presence(of: inline), canBeNull: scope.canBeNull, related: .inline(owner: scope, field: field))
+            }
             let row = try joinRow(field, of: scope)
-            return ResolvedOperand(expression: .columnName(nil, row, "value"), canBeNull: scope.canBeNull || type.isOptional,
+            return ResolvedOperand(expression: columns("value", holding: type, in: row)[0], canBeNull: scope.canBeNull || type.isOptional,
                                    related: .field(owner: scope, field: field))
         }
         guard type.primitiveSingleValueType != nil else {
             throw .unsupportedKeyPath(scope.type.rawType, field: field.name, reason: "\(type.name) isn't a stored primitive")
         }
 
+        if scope.prefix != nil { return ResolvedOperand(expression: scope.column(field.name), canBeNull: scope.canBeNull) }
         let name = Name<Column>(field.name)
         guard let table = schema.directTable(for: scope.type.id), table.columns.contains(where: { $0.name == name }) else {
             throw .unsupportedKeyPath(scope.type.rawType, field: field.name, reason: "it has no column in the schema")
@@ -921,7 +989,7 @@ internal struct FilterCompiler {
 
         let table = try joinTable(for: field, of: owner)
         let alias = nextAliases().row
-        let owned = Expression.columnName(nil, alias, "owner") == owner.id
+        let owned = equal(columns("owner", holding: owner.type, in: alias), owner.id)
         let from = SelectCore.Source.From.tables([aliased(table, as: alias)])
 
         var size: Expression
@@ -934,7 +1002,7 @@ internal struct FilterCompiler {
         }
         // through a nil optional relationship the whole collection is nil, as `?.` makes it
         if owner.canBeNull {
-            size = .when(nil, [Expression.Branch(when: .isNull(owner.id), then: .literalValue(.null))], else: size)
+            size = .when(nil, [Expression.Branch(when: .isNull(owner.id[0]), then: .literalValue(.null))], else: size)
         }
         return ResolvedOperand(expression: size, canBeNull: owner.canBeNull)
     }
@@ -988,7 +1056,7 @@ internal struct FilterCompiler {
             case .real(let d): return .real(d)
             case .text(let s): return .string(s)
             case .blob(let d): return .blob(d)
-            case .regex, .function: preconditionFailure("A filter's functions can only be bound")
+            case .regex, .function, .tuple: preconditionFailure("A filter's functions can only be bound")
         }
     }
 

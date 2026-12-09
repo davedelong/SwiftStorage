@@ -99,16 +99,16 @@ internal struct ValueInserter {
 
     /// Gathers `value`, whose resolved type is `type`, and everything it references.
     mutating func add(_ value: Any, as type: TypeDescriptor) throws {
-        if let idField = type.idField {
-            _ = try addIdentifiable(value, as: type, idField: idField)
+        if type.isIdentifiable {
+            _ = try addIdentifiable(value, as: type)
         } else {
             try addItem(value, as: type, id: nil)
         }
     }
 
     /// Returns the id that other rows use to refer to it.
-    private mutating func addIdentifiable(_ value: Any, as type: TypeDescriptor, idField: TypeDescriptor.Field) throws -> SQLiteValue {
-        let id = try primitive(try field(idField, of: value))
+    private mutating func addIdentifiable(_ value: Any, as type: TypeDescriptor) throws -> SQLiteValue {
+        guard let id = type.storedID(of: value) else { throw StoreError.typeNotPartOfSchema(Swift.type(of: value)) }
         if written.insert(WrittenKey(type: type.id, id: id)).inserted {
             try addItem(value, as: type, id: id)
         }
@@ -131,7 +131,7 @@ internal struct ValueInserter {
         var columns = Array<SQLiteValue>()
         for column in table.insertColumns {
             switch column {
-                case .primaryKey:
+                case .primaryKey, .compositeKey:
                     continue
                 case .direct(let name, _, _):
                     guard let field = fieldsByName[name.value] else { throw StoreError.typeNotPartOfSchema(type.rawType) }
@@ -176,8 +176,8 @@ internal struct ValueInserter {
             let element: Element
             if let target {
                 if let value = unwrap(entry.element) {
-                    if let idField = target.idField {
-                        element = .stored(try addIdentifiable(value, as: target, idField: idField))
+                    if target.isIdentifiable {
+                        element = .stored(try addIdentifiable(value, as: target))
                     } else {
                         element = .owned(try gather(value, as: target))
                     }
@@ -235,7 +235,7 @@ internal struct ValueInserter {
 
     private mutating func insert(_ value: Gathered, id: SQLiteValue) throws {
         // the id is always the first column
-        pend(value.table) { $0.rows.append([id] + value.columns) }
+        pend(value.table) { $0.rows.append(id.columns + value.columns) }
         for field in value.fields {
             for entry in field.entries { try insert(entry, into: field.table, owner: id) }
         }
@@ -251,12 +251,12 @@ internal struct ValueInserter {
                 try insert(owned, id: value)
         }
 
-        let row = table.insertColumns.map { column in
+        let row = table.insertColumns.flatMap { column in
             switch column.name.value {
-                case "owner": return owner
-                case "key": return entry.key ?? .null
-                case "order": return .integer(entry.order ?? 0)
-                default: return value
+                case "owner": return owner.columns
+                case "key": return [entry.key ?? .null]
+                case "order": return [.integer(entry.order ?? 0)]
+                default: return column.bindings(for: value)
             }
         }
         pend(table) { $0.rows.append(row) }
@@ -271,7 +271,7 @@ internal struct ValueInserter {
             bindings.append(new)
         }
         if names.isEmpty == false {
-            pend(value.table) { $0.updates[names, default: []].append(bindings + [id]) }
+            pend(value.table) { $0.updates[names, default: []].append(bindings + id.columns) }
         }
 
         for field in value.fields {
@@ -328,12 +328,12 @@ internal struct ValueInserter {
         }
 
         let keys = unused.map { row in
-            field.table.primaryKey.map { column in
+            field.table.primaryKey.flatMap { column in
                 switch column.value {
-                    case "owner": return owner
-                    case "key": return row.key ?? .null
-                    case "order": return .integer(row.order ?? 0)
-                    default: return row.value
+                    case "owner": return owner.columns
+                    case "key": return [row.key ?? .null]
+                    case "order": return [.integer(row.order ?? 0)]
+                    default: return row.value.columns
                 }
             }
         }
@@ -418,12 +418,12 @@ internal struct ValueInserter {
                 let sql = try statement(StatementKey(table: kind, operation: .deleteRow), batch.table.deleteRow)
                 try executor.query(sql, each: batch.rowsToDelete)
             }
-            for owners in batch.ownersToClear.chunks(of: limit) {
+            for owners in batch.ownersToClear.chunks(of: max(1, limit / batch.table.sqlNames("owner").count)) {
                 guard let delete = batch.table.deleteOwned(ownerCount: owners.count) else { continue }
-                try executor.query(try statement(StatementKey(table: kind, operation: .clear(ownerCount: owners.count)), delete), Array(owners))
+                try executor.query(try statement(StatementKey(table: kind, operation: .clear(ownerCount: owners.count)), delete), owners.flatMap(\.columns))
             }
 
-            let rowsPerStatement = max(1, limit / max(1, batch.table.insertColumns.count))
+            let rowsPerStatement = max(1, limit / max(1, batch.table.insertNames.count))
             for rows in batch.rows.chunks(of: rowsPerStatement) {
                 let insert = batch.table.insert(rowCount: rows.count)
                 try executor.query(try statement(StatementKey(table: kind, operation: .insert(rowCount: rows.count)), insert), rows.flatMap { $0 })
@@ -509,6 +509,9 @@ private struct StoredForm: Hashable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         // text that's equal in Swift can be made of different characters
         if case .text(let left) = lhs.value, case .text(let right) = rhs.value { return left.utf8.elementsEqual(right.utf8) }
+        if case .tuple(let left) = lhs.value, case .tuple(let right) = rhs.value {
+            return left.elementsEqual(right) { StoredForm($0) == StoredForm($1) }
+        }
         return lhs.value == rhs.value
     }
 

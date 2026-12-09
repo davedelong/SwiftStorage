@@ -28,9 +28,11 @@ extension StoreOperations {
         let select = try schema.pageSelect(fetch, after: position, count: count)
         let rows = try executor.query(select.sql, select.bindings)
 
+        let type = TypeDescriptor.for(T.self)
+        let idCount = type.idColumns("id").count
         var fetcher = ValueFetcher(schema: schema, executor: executor)
-        let values = try fetcher.fetch(TypeDescriptor.for(T.self), ids: rows.map { $0[0] }).map { $0 as! T }
-        return FetchPage(values: values, end: rows.last.map { FetchPosition(sort: Array($0.dropFirst(2)), rowid: $0[1]) })
+        let values = try fetcher.fetch(type, ids: rows.map { type.id(fromColumns: $0.prefix(idCount)) }).map { $0 as! T }
+        return FetchPage(values: values, end: rows.last.map { FetchPosition(sort: Array($0.dropFirst(idCount + 1)), rowid: $0[idCount]) })
     }
 }
 
@@ -59,7 +61,7 @@ extension Schema {
             condition = condition && isAfter
         }
 
-        let columns = [.columnName(nil, table.tableName, "id"), rowid] + compiled.orderBy.map(\.expression)
+        let columns = table.sqlNames("id").map { .columnName(nil, table.tableName, $0) } + [rowid] + compiled.orderBy.map(\.expression)
         var select = Select(selectCore: .select(resultColumns: List(columns.map { .expression(expression: $0) }),
                                                 source: .from(from: compiled.from, where: condition)))
         select.orderBy = OrderBy(terms: List(compiled.orderBy + [OrderingTerm(expression: rowid)]))

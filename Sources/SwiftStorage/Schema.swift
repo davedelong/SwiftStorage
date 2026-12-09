@@ -34,7 +34,7 @@ public struct Schema: Sendable {
             if type.isValid == false { throw .unsupportedType(type.rawType) }
             
             // queue transitive types first, so that collections' element types are reached too
-            unprocessed.append(contentsOf: type.transitiveTypes)
+            unprocessed.append(contentsOf: type.storedTypes)
             
             guard type.isComposite else { continue }
 

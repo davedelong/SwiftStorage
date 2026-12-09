@@ -55,7 +55,7 @@ public enum SchemaError: Error, Equatable {
     
     case invalidFieldName(any Any.Type, String)
     
-    // an Identifiable type cannot have a complex/compound identifier type
+    // an Identifiable's id must be a primitive, or a struct made only of (non-optional) primitives and structs like it
     case invalidIdentifierType(any Any.Type)
     
     // an Identifiable's id may not be an optional value

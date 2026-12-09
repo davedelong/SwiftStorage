@@ -300,8 +300,8 @@ internal indirect enum FilterOperand: Sendable {
         guard let unwrapped = unwrap(value) else { return .value(.null) }
 
         // an Identifiable value is the row with its id, whatever its other fields hold now
-        if let idField = resolved.idField {
-            guard let id = unwrapped[keyPath: idField.keyPath], let encoded = SQLiteValue(primitive: id) else { return .unsupported(type) }
+        if resolved.isIdentifiable {
+            guard let encoded = resolved.storedID(of: unwrapped) else { return .unsupported(type) }
             return .record(resolved, .identity(encoded))
         }
 

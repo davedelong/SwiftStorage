@@ -63,10 +63,8 @@ internal struct ValueFetcher {
             let (type, ids) = queue.removeFirst()
             guard let table = schema.directTable(for: type.id) else { throw StoreError.typeNotPartOfSchema(type.rawType) }
 
-            let columns = table.columns.map(\.name)
             var newIDs = Array<SQLiteValue>()
-            for row in try select(columns, from: table, matching: "id", in: ids, orderBy: ["rowid"]) {
-                let values = Dictionary(uniqueKeysWithValues: zip(columns.map(\.value), row))
+            for values in try select(from: table, matching: "id", in: ids, orderBy: ["rowid"]) {
                 guard let id = values["id"] else { continue }
                 rows.records[StoredRows.Key(type: type.id, id: id)] = StoredRows.Record(columns: values)
                 newIDs.append(id)
@@ -80,15 +78,13 @@ internal struct ValueFetcher {
 
             for related in schema.multiValueTables(for: type.id) {
                 guard case .multiValue(_, let fieldName) = related.kind else { continue }
-                let columns = related.columns.map(\.name)
-                let ordered = columns.contains("order")
+                let ordered = related.columns.contains { $0.name == "order" }
                 let target: TypeDescriptor? = related.columns.compactMap {
                     if case .foreignKey("value", let target, _) = $0 { return target }
                     return nil
                 }.first
 
-                for row in try select(columns, from: related, matching: "owner", in: owners, orderBy: ordered ? ["owner", "order"] : []) {
-                    let values = Dictionary(uniqueKeysWithValues: zip(columns.map(\.value), row))
+                for values in try select(from: related, matching: "owner", in: owners, orderBy: ordered ? ["owner", "order"] : []) {
                     guard let owner = values["owner"], let value = values["value"] else { continue }
                     let order: Int64? = if case .integer(let o)? = values["order"] { o } else { nil }
                     rows.records[StoredRows.Key(type: type.id, id: owner)]?.related[fieldName, default: []]
@@ -112,19 +108,32 @@ internal struct ValueFetcher {
     }
 
     /// Every row of `table`, or only those whose `column` is one of `values`, in batches the parameter limit allows.
-    private func select(_ columns: Array<Name<Column>>, from table: StoredTable, matching column: Name<Column>,
-                      in values: Array<SQLiteValue>?, orderBy: Array<Name<Column>>) throws -> Array<Array<SQLiteValue>> {
-        guard let values else {
-            return try executor.query(try select(columns, from: table, where: nil, orderBy: orderBy))
+    private func select(from table: StoredTable, matching column: Name<Column>, in values: Array<SQLiteValue>?,
+                        orderBy: Array<Name<Column>>) throws -> Array<Dictionary<String, SQLiteValue>> {
+        let layout = table.columns.map { (column: $0, names: $0.sqlNames) }
+        let columns = layout.flatMap(\.names)
+        let orderBy = orderBy.flatMap { table.sqlNames($0) }
+
+        func query(where condition: Expression?, _ bindings: Array<SQLiteValue>) throws -> Array<Dictionary<String, SQLiteValue>> {
+            try executor.query(try select(columns, from: table, where: condition, orderBy: orderBy), bindings).map { row in
+                var values = Dictionary<String, SQLiteValue>(minimumCapacity: layout.count)
+                var start = 0
+                for (column, names) in layout {
+                    values[column.name.value] = column.value(fromColumns: row[start ..< start + names.count])
+                    start += names.count
+                }
+                return values
+            }
         }
 
-        var results = Array<Array<SQLiteValue>>()
-        let batchSize = max(1, executor.maximumParameterCount)
+        guard let values else { return try query(where: nil, []) }
+
+        var results = Array<Dictionary<String, SQLiteValue>>()
+        let matching = table.sqlNames(column)
+        let batchSize = max(1, executor.maximumParameterCount / matching.count)
         for start in stride(from: 0, to: values.count, by: batchSize) {
-            let batch = Array(values[start ..< min(start + batchSize, values.count)])
-            let condition = Expression.inExpression(.columnName(nil, nil, column), negated: false,
-                                                    batch.map { _ in .bindParameter(.next) })
-            results += try executor.query(try select(columns, from: table, where: condition, orderBy: orderBy), batch)
+            let batch = values[start ..< min(start + batchSize, values.count)]
+            results += try query(where: .columns(matching, areOneOf: batch.count), batch.flatMap(\.columns))
         }
         return results
     }

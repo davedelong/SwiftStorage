@@ -25,10 +25,10 @@ internal struct ValueDeleter {
     mutating func add(_ value: Any, as type: TypeDescriptor) throws {
         guard let table = schema.directTable(for: type.id) else { throw StoreError.typeNotPartOfSchema(type.rawType) }
         // an Identifiable whose `id` isn't a stored field is saved under a generated id, which its `id` can't find
-        guard let idField = type.idField else {
+        guard type.isIdentifiable else {
             throw StoreError.cannotDelete(type.rawType, reason: "its id isn't stored, so its row can't be found")
         }
-        guard let id = value[keyPath: idField.keyPath].flatMap({ SQLiteValue(primitive: $0) }) else {
+        guard let id = type.storedID(of: value) else {
             throw StoreError.typeNotPartOfSchema(type.rawType)
         }
 
@@ -44,14 +44,14 @@ internal struct ValueDeleter {
     }
 
     func delete(using executor: any SQLExecutor) throws {
-        let limit = max(1, executor.maximumParameterCount)
         for (table, ids) in ids {
+            let columns = table.sqlNames("id")
+            let limit = max(1, executor.maximumParameterCount / columns.count)
             for start in stride(from: 0, to: ids.count, by: limit) {
                 let batch = Array(ids[start ..< min(start + limit, ids.count)])
                 let delete = DeleteStatement(qualifiedTableName: QualifiedTableName(tableName: table.tableName),
-                                             where: .inExpression(.columnName(nil, nil, "id"), negated: false,
-                                                                  batch.map { _ in .bindParameter(.next) }))
-                try executor.query(try delete.sql(), batch)
+                                             where: .columns(columns, areOneOf: batch.count))
+                try executor.query(try delete.sql(), batch.flatMap(\.columns))
             }
         }
         try checkRequiredRelationships(using: executor)
@@ -70,9 +70,10 @@ internal struct ValueDeleter {
                   deletedTypes.contains(field.type.resolvedTypeDescriptor.id),
                   let ownerTable = schema.directTable(for: ownerType.id) else { continue }
 
+            func list(_ columns: Array<Name<Column>>) -> String { columns.map { "\"\($0.value)\"" }.joined(separator: ", ") }
             let orphaned = try executor.query("""
                 SELECT 1 FROM "\(ownerTable.tableName.value)"
-                WHERE id NOT IN (SELECT owner FROM "\(table.tableName.value)")
+                WHERE (\(list(ownerTable.sqlNames("id")))) NOT IN (SELECT \(list(table.sqlNames("owner"))) FROM "\(table.tableName.value)")
                 LIMIT 1
                 """)
             if orphaned.isEmpty == false {
