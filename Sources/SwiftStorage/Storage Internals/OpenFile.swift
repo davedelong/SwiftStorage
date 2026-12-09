@@ -44,6 +44,11 @@ internal final class OpenFile: Sendable {
         do {
             guard case .file(let url) = location else { return try Connection(location: location) }
 
+            // it's nobody else's job to make this one's folder
+            if url == Store.Location.defaultURL {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            }
+
             // locked until the file is open: a new file can't be identified before then, and two stores could be creating it at once
             return try all.withLock { open in
                 if let id = ID(url), open.contains(id) { throw StoreError.alreadyOpen(url) }

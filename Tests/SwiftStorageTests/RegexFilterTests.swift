@@ -61,7 +61,7 @@ private struct RegexFailure: Error {}
 struct RegexFilterTests {
 
     private func noteStore() async throws -> Store {
-        let store = try Store(schema: try Schema(RegexNote.self))
+        let store = try Store(schema: try Schema(RegexNote.self), location: .memory)
         for note in notes { try await store.save(note) }
         return store
     }
@@ -77,7 +77,7 @@ struct RegexFilterTests {
 
     private func checkParents(_ expected: Array<Int>, _ filter: (Matcher<RegexParent, RegexParent>) -> SwiftStorage.Filter<RegexParent>,
                               swift: (RegexParent) -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-        let store = try Store(schema: try Schema(RegexParent.self))
+        let store = try Store(schema: try Schema(RegexParent.self), location: .memory)
         for parent in parents { try await store.save(parent) }
         let fetched = try await store.fetch(RegexParent.self, where: filter)
         #expect(fetched.map(\.id) == expected, sourceLocation: sourceLocation)

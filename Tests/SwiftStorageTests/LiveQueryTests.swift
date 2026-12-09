@@ -75,7 +75,7 @@ struct LiveQueryTests {
     private let cat = LivePerson(id: 3, name: "Cat")
 
     private func store() async throws -> Store {
-        let store = try Store(storing: LiveBook.self, LiveOther.self)
+        let store = try Store(storing: LiveBook.self, LiveOther.self, location: .memory)
         try await store.save(cat, ann, bob)
         return store
     }
@@ -407,7 +407,7 @@ struct LiveQueryTests {
             var author = LivePerson(id: 1, name: "Ann")
             var sequels = Array<Page>()
         }
-        let store = try Store(storing: Page.self)
+        let store = try Store(storing: Page.self, location: .memory)
         let page = Page(id: 1, sequels: [Page(id: 2)])
         try await store.save(page)
         let pages = store.observeAll(Page.self)
@@ -478,7 +478,7 @@ struct LiveQueryTests {
 
     @Test
     func valuesThatAreNotIdentifiable() async throws {
-        let store = try Store(storing: ChangeNote.self)
+        let store = try Store(storing: ChangeNote.self, location: .memory)
         try await store.save(ChangeNote(text: "a"))
         let notes = store.observeAll(ChangeNote.self)
         try await store.settle()
@@ -760,7 +760,7 @@ struct LiveQueryTests {
 
     @Test
     func otherActorsAndUnsendableTypes() async throws {
-        let store = try Store(storing: LivePerson.self, LiveUnsendable.self)
+        let store = try Store(storing: LivePerson.self, LiveUnsendable.self, location: .memory)
         try await store.save(ann)
         let owner = Owner()
         await owner.start(store)
@@ -777,7 +777,7 @@ struct LiveQueryTests {
 
     @Test
     func doesNotKeepItsActorAlive() async throws {
-        let store = try Store(storing: LivePerson.self, LiveUnsendable.self)
+        let store = try Store(storing: LivePerson.self, LiveUnsendable.self, location: .memory)
         var owner: Owner? = Owner()
         await owner?.start(store)
         weak let weakOwner = owner

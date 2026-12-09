@@ -118,7 +118,7 @@ struct AggregateFilterTests {
 
     @Test
     func anOverflowingSumThrows() async throws {
-        let store = try Store(schema: try Schema(FixPerson.self))
+        let store = try Store(schema: try Schema(FixPerson.self), location: .memory)
         try await store.save(FixPerson(id: 1, name: "a", numbers: [.max, .max]))
         await #expect(throws: StoreError.self) { try await store.fetch(FixPerson.self) { $0.numbers.sum() > 0 } }
     }

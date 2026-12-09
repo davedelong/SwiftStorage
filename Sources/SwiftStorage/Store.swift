@@ -16,6 +16,25 @@ public actor Store {
         case memory
         /// A database file, which is created if it doesn't already exist.
         case file(URL)
+
+        /// A database file in the user's Application Support folder, in a folder of its own named for the app.
+        ///
+        /// It's the same file every time, so an app's data is there the next time it's launched. It's named for the app's
+        /// bundle identifier, or if it doesn't have one, such as a command-line tool, for its process.
+        public static var `default`: Location { .file(defaultURL) }
+
+        internal static var defaultURL: URL {
+            url(in: applicationSupport, bundleIdentifier: Bundle.main.bundleIdentifier, processName: ProcessInfo.processInfo.processName)
+        }
+
+        /// So that tests don't use the real one.
+        @TaskLocal internal static var applicationSupport = URL.applicationSupportDirectory
+
+        internal static func url(in folder: URL, bundleIdentifier: String?, processName: String) -> URL {
+            var name = processName
+            if let bundleIdentifier, bundleIdentifier.isEmpty == false { name = bundleIdentifier }
+            return folder.appending(path: name, directoryHint: .isDirectory).appending(path: name + ".sqlite", directoryHint: .notDirectory)
+        }
     }
 
     public let schema: Schema
@@ -40,7 +59,10 @@ public actor Store {
         }
     }
     
-    public init(storing first: any Any.Type, _ others: any Any.Type..., location: Location = .memory) throws(StoreError) {
+    /// Opens (or creates) a database that stores values of these types, and of the types they refer to.
+    ///
+    /// Without a `location`, it's a file for the app that's kept in Application Support; see `Location.default`.
+    public init(storing first: any Any.Type, _ others: any Any.Type..., location: Location = .default) throws(StoreError) {
         do {
             let types = [first] + others
             let schema = try Schema(types: types)
@@ -53,7 +75,7 @@ public actor Store {
     /// Opens (or creates) the database at `location` and creates any of the schema's tables that don't exist yet.
     ///
     /// Only one store in a process can have a file open. Opening it again throws `StoreError.alreadyOpen` until the first store is deallocated.
-    public init(schema: Schema, location: Location = .memory) throws(StoreError) {
+    public init(schema: Schema, location: Location = .default) throws(StoreError) {
         self.schema = schema
         self.location = location
         self.tables = schema.storedTables

@@ -60,7 +60,7 @@ struct StoreFetchTests {
 
     @Test
     func emptyTableFetchesNothing() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         #expect(try await store.fetchAll(SaveNote.self).isEmpty)
     }
 
@@ -71,7 +71,7 @@ struct StoreFetchTests {
             SaveNote(text: "a", pinned: false, rating: nil),
             SaveNote(text: "c", pinned: false, rating: -1),
         ]
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         try await store.save(notes[0], notes[1])
         try await store.save(notes[2])
 
@@ -80,7 +80,7 @@ struct StoreFetchTests {
 
     @Test
     func typeCanBeInferred() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         try await store.save(SaveNote(text: "x", pinned: true, rating: nil))
         let notes: Array<SaveNote> = try await store.fetchAll()
         #expect(notes.map(\.text) == ["x"])
@@ -92,7 +92,7 @@ struct StoreFetchTests {
             SavePerson(id: "zed", name: "Zed", nickname: nil),
             SavePerson(id: "ada", name: "Ada", nickname: "Countess"),
         ]
-        let store = try Store(schema: try Schema(SavePerson.self))
+        let store = try Store(schema: try Schema(SavePerson.self), location: .memory)
         try await store.save(people[0], people[1])
 
         // save order, not id order
@@ -101,7 +101,7 @@ struct StoreFetchTests {
 
     @Test
     func updatedValuesKeepTheirPlace() async throws {
-        let store = try Store(schema: try Schema(SavePerson.self))
+        let store = try Store(schema: try Schema(SavePerson.self), location: .memory)
         try await store.save(SavePerson(id: "a", name: "A", nickname: nil), SavePerson(id: "b", name: "B", nickname: nil))
         try await store.save(SavePerson(id: "a", name: "A2", nickname: "two"))
 
@@ -113,7 +113,7 @@ struct StoreFetchTests {
 
     @Test
     func fetchesOnlyTheRequestedType() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self, SavePerson.self))
+        let store = try Store(schema: try Schema(SaveNote.self, SavePerson.self), location: .memory)
         try await store.save(SaveNote(text: "n", pinned: false, rating: nil), SavePerson(id: "p", name: "P", nickname: nil))
 
         #expect(try await store.fetchAll(SaveNote.self).count == 1)
@@ -122,7 +122,7 @@ struct StoreFetchTests {
 
     @Test
     func fetchesRowsWrittenOutsideTheStore() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         try await store.execute("INSERT INTO Q_SaveNote (id, text, pinned, rating) VALUES (7, 'by hand', 1, 2.5)")
 
         #expect(try await store.fetchAll(SaveNote.self) == [SaveNote(text: "by hand", pinned: true, rating: 2.5)])
@@ -155,7 +155,7 @@ struct StoreFetchTests {
                            uuid: UUID(), url: URL(fileURLWithPath: "/tmp/a b"), data: Data(),
                            mood: .happy, priority: nil, missing: nil),
         ]
-        let store = try Store(schema: try Schema(SavePrimitives.self))
+        let store = try Store(schema: try Schema(SavePrimitives.self), location: .memory)
         try await store.save(values[0], values[1])
 
         #expect(try await store.fetchAll(SavePrimitives.self) == values)
@@ -163,7 +163,7 @@ struct StoreFetchTests {
 
     @Test
     func integerExtremesRoundTrip() async throws {
-        let store = try Store(schema: try Schema(FetchIntegers.self))
+        let store = try Store(schema: try Schema(FetchIntegers.self), location: .memory)
         try await store.save(FetchIntegers.minimums, FetchIntegers.maximums)
         #expect(try await store.fetchAll(FetchIntegers.self) == [.minimums, .maximums])
     }
@@ -174,7 +174,7 @@ struct StoreFetchTests {
             FetchMoney(amount: Decimal(string: "0.1")!, tip: Decimal(string: "12345678901234567890.123456789")!),
             FetchMoney(amount: Decimal(string: "-42")!, tip: nil),
         ]
-        let store = try Store(schema: try Schema(FetchMoney.self))
+        let store = try Store(schema: try Schema(FetchMoney.self), location: .memory)
         try await store.save(values[0], values[1])
         #expect(try await store.fetchAll(FetchMoney.self) == values)
     }
@@ -185,7 +185,7 @@ struct StoreFetchTests {
             FetchText(string: "👨‍👩‍👧 family", character: "👨‍👩‍👧", optional: "\0"),
             FetchText(string: "e\u{301}", character: "e\u{301}", optional: nil),
         ]
-        let store = try Store(schema: try Schema(FetchText.self))
+        let store = try Store(schema: try Schema(FetchText.self), location: .memory)
         try await store.save(values[0], values[1])
         #expect(try await store.fetchAll(FetchText.self) == values)
     }
@@ -194,7 +194,7 @@ struct StoreFetchTests {
     func privateAndDefaultedFieldsAreRestored() async throws {
         var value = FetchSecretive(name: "n", secret: 99)
         value.flag = false
-        let store = try Store(schema: try Schema(FetchSecretive.self))
+        let store = try Store(schema: try Schema(FetchSecretive.self), location: .memory)
         try await store.save(value)
 
         let fetched = try #require(try await store.fetchAll(FetchSecretive.self).first)
@@ -207,7 +207,7 @@ struct StoreFetchTests {
 
     @Test
     func typeNotInSchemaThrows() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         await #expect {
             _ = try await store.fetchAll(SavePerson.self)
         } throws: { error in
@@ -218,19 +218,19 @@ struct StoreFetchTests {
 
     @Test
     func primitiveTypeIsNotPartOfSchema() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         await #expect(throws: StoreError.self) { _ = try await store.fetchAll(String.self) }
     }
 
     @Test
     func optionalTypeIsNotPartOfSchema() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         await #expect(throws: StoreError.self) { _ = try await store.fetchAll(Optional<SaveNote>.self) }
     }
 
     @Test
     func outOfRangeIntegerIsUnreadable() async throws {
-        let store = try Store(schema: try Schema(FetchIntegers.self))
+        let store = try Store(schema: try Schema(FetchIntegers.self), location: .memory)
         try await store.execute("""
             INSERT INTO Q_FetchIntegers (id, int8, int16, int32, int64, "int", uint8, uint16, uint32, uint64, uint)
             VALUES (1, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -246,7 +246,7 @@ struct StoreFetchTests {
 
     @Test
     func malformedTextIsUnreadable() async throws {
-        let store = try Store(schema: try Schema(SavePrimitives.self))
+        let store = try Store(schema: try Schema(SavePrimitives.self), location: .memory)
         let value = SavePrimitives(bool: true, int8: 0, int: 0, uint64: 0, float: 0, double: 0, date: Date(), character: "x",
                                    string: "", uuid: UUID(), url: URL(string: "a:b")!, data: Data(), mood: .happy, priority: nil, missing: nil)
         try await store.save(value)
@@ -262,7 +262,7 @@ struct StoreFetchTests {
 
     @Test
     func unknownEnumCaseIsUnreadable() async throws {
-        let store = try Store(schema: try Schema(SavePrimitives.self))
+        let store = try Store(schema: try Schema(SavePrimitives.self), location: .memory)
         let value = SavePrimitives(bool: true, int8: 0, int: 0, uint64: 0, float: 0, double: 0, date: Date(), character: "x",
                                    string: "", uuid: UUID(), url: URL(string: "a:b")!, data: Data(), mood: .happy, priority: nil, missing: nil)
         try await store.save(value)
@@ -321,7 +321,7 @@ struct StoreFetchTests {
         let book = Book(id: 7, title: "Engines", author: ada, editor: bob,
                         tags: ["math", "history"], chapters: [Chapter(title: "One"), Chapter(title: "Two"), Chapter(title: "One")],
                         ratings: ["ada": 5, "bob": 3], reviewers: [ada, bob])
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book)
 
         #expect(try await store.fetchAll(Book.self) == [book])
@@ -331,7 +331,7 @@ struct StoreFetchTests {
     func emptyRelationshipsRoundTrip() async throws {
         let book = Book(id: 1, title: "Blank", author: Author(id: "a", name: "A"), editor: nil,
                         tags: [], chapters: [], ratings: [:], reviewers: [])
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book)
 
         #expect(try await store.fetchAll(Book.self) == [book])
@@ -344,7 +344,7 @@ struct StoreFetchTests {
             Book(id: $0, title: "\($0)", author: ada, editor: $0 == 2 ? ada : nil,
                  tags: [], chapters: [], ratings: [:], reviewers: [ada])
         }
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(books[0], books[1], books[2])
 
         #expect(try await store.fetchAll(Book.self) == books)
@@ -353,7 +353,7 @@ struct StoreFetchTests {
     @Test
     func arraysKeepTheirOrderAndDuplicates() async throws {
         let scrapbooks = [RelScrapbook(pages: [3, 1, 3, 2]), RelScrapbook(pages: []), RelScrapbook(pages: [9])]
-        let store = try Store(schema: try Schema(RelScrapbook.self))
+        let store = try Store(schema: try Schema(RelScrapbook.self), location: .memory)
         try await store.save(scrapbooks[0], scrapbooks[1], scrapbooks[2])
 
         #expect(try await store.fetchAll(RelScrapbook.self) == scrapbooks)
@@ -365,7 +365,7 @@ struct StoreFetchTests {
             SaveTrip(name: "away", from: SavePlace(city: "Oslo"), to: SavePlace(city: "Lima")),
             SaveTrip(name: "stay", from: SavePlace(city: "Rome"), to: nil),
         ]
-        let store = try Store(schema: try Schema(SaveTrip.self))
+        let store = try Store(schema: try Schema(SaveTrip.self), location: .memory)
         try await store.save(trips[0], trips[1])
 
         #expect(try await store.fetchAll(SaveTrip.self) == trips)
@@ -376,7 +376,7 @@ struct StoreFetchTests {
         let ada = Author(id: "ada", name: "Ada")
         let album = SaveAlbum(id: 1, tracks: ["intro", "outro"], credits: ["vocals": ada, "drums": ada],
                               venues: ["opening": SavePlace(city: "Oslo"), "closing": SavePlace(city: "Lima")])
-        let store = try Store(schema: try Schema(SaveAlbum.self))
+        let store = try Store(schema: try Schema(SaveAlbum.self), location: .memory)
         try await store.save(album)
 
         #expect(try await store.fetchAll(SaveAlbum.self) == [album])
@@ -386,7 +386,7 @@ struct StoreFetchTests {
     func referencedTypesCanBeFetchedDirectly() async throws {
         let ada = Author(id: "ada", name: "Ada")
         let bob = Author(id: "bob", name: "Bob")
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(Book(id: 1, title: "T", author: ada, editor: nil, tags: [],
                                   chapters: [Chapter(title: "1"), Chapter(title: "2")], ratings: [:], reviewers: [bob]))
 
@@ -397,7 +397,7 @@ struct StoreFetchTests {
     @Test
     func fetchReflectsTheLatestSave() async throws {
         let ada = Author(id: "ada", name: "Ada")
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(Book(id: 1, title: "Draft", author: ada, editor: ada, tags: ["a", "b"],
                                   chapters: [Chapter(title: "1"), Chapter(title: "2")], ratings: ["x": 1], reviewers: [ada]))
         let final = Book(id: 1, title: "Final", author: Author(id: "ada", name: "Ada L."), editor: nil, tags: ["c"],
@@ -415,7 +415,7 @@ struct StoreFetchTests {
             SaveFolder(name: "a", children: [SaveFolder(name: "a1", children: [])]),
             SaveFolder(name: "b", children: []),
         ])
-        let store = try Store(schema: try Schema(SaveFolder.self))
+        let store = try Store(schema: try Schema(SaveFolder.self), location: .memory)
         try await store.save(tree)
 
         // every row is a value of the type, so the nested folders come back on their own too
@@ -429,7 +429,7 @@ struct StoreFetchTests {
         let leaf = SaveNode(id: 3, children: [], links: [:])
         let mid = SaveNode(id: 2, children: [leaf], links: [:])
         let root = SaveNode(id: 1, children: [leaf, mid], links: ["mid": mid, "leaf": leaf])
-        let store = try Store(schema: try Schema(SaveNode.self))
+        let store = try Store(schema: try Schema(SaveNode.self), location: .memory)
         try await store.save(root)
 
         // an integer id is the row's rowid, so these come back in id order rather than save order
@@ -438,7 +438,7 @@ struct StoreFetchTests {
 
     @Test
     func rowsReferringToThemselvesThrow() async throws {
-        let store = try Store(schema: try Schema(SaveNode.self))
+        let store = try Store(schema: try Schema(SaveNode.self), location: .memory)
         try await store.save(SaveNode(id: 1, children: [SaveNode(id: 2, children: [], links: [:])], links: [:]))
         // no value can be its own descendant, but the rows can say so
         try await store.execute(#"INSERT INTO Q_SaveNode_children (owner, "order", value) VALUES (2, 0, 1)"#)
@@ -455,7 +455,7 @@ struct StoreFetchTests {
 
     @Test
     func missingRequiredRelationshipIsUnreadable() async throws {
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(Book(id: 1, title: "T", author: Author(id: "a", name: "A"), editor: nil,
                                   tags: [], chapters: [], ratings: [:], reviewers: []))
         try await store.execute("DELETE FROM Q_Book_author")
@@ -473,7 +473,7 @@ struct StoreFetchTests {
         // a saved nil has a row with a NULL value; no row at all reads the same way
         let book = Book(id: 1, title: "T", author: Author(id: "a", name: "A"), editor: Author(id: "e", name: "E"),
                         tags: [], chapters: [], ratings: [:], reviewers: [])
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book)
         try await store.execute("DELETE FROM Q_Book_editor")
 

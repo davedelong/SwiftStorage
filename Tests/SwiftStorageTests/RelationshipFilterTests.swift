@@ -75,7 +75,7 @@ private let everyone = [ann, ben, cat, dan]
 struct RelationshipFilterTests {
 
     private func people() async throws -> Store {
-        let store = try Store(schema: try Schema(RelPerson.self))
+        let store = try Store(schema: try Schema(RelPerson.self), location: .memory)
         try await store.save(ann, ben, cat, dan)
         return store
     }
@@ -663,7 +663,7 @@ struct RelationshipFilterTests {
             RelPair(name: "one nil", first: rope, second: nil),
             RelPair(name: "one field differs", first: RelToy(name: "ball", squeaks: false), second: ball),
         ]
-        let store = try Store(schema: try Schema(RelPair.self))
+        let store = try Store(schema: try Schema(RelPair.self), location: .memory)
         try await store.save(pairs[0], pairs[1], pairs[2], pairs[3], pairs[4])
         let equal = try await store.fetch(RelPair.self) { $0.first == $0.second }
         #expect(equal == pairs.filter { $0.first == $0.second })

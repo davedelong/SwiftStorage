@@ -46,7 +46,7 @@ struct CalendarFilterTests {
     }
 
     private func store(_ events: Array<FixEvent> = events) async throws -> Store {
-        let store = try Store(schema: try Schema(FixEvent.self))
+        let store = try Store(schema: try Schema(FixEvent.self), location: .memory)
         for event in events { try await store.save(event) }
         return store
     }

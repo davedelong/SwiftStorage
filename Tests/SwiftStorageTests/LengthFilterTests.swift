@@ -54,14 +54,14 @@ struct LengthFilterTests {
 
     @Test
     func composedAndDecomposedAccentsCountTheSame() async throws {
-        let store = try Store(schema: try Schema(FixItem.self))
+        let store = try Store(schema: try Schema(FixItem.self), location: .memory)
         try await store.save(FixItem(name: "caf\u{e9}"), FixItem(name: "cafe\u{301}"), FixItem(name: "cafes"))
         #expect(try await store.fetch(FixItem.self) { $0.name.count == 4 }.count == 2)
     }
 
     @Test
     func textContainingNULIsCountedWhole() async throws {
-        let store = try Store(schema: try Schema(FixItem.self))
+        let store = try Store(schema: try Schema(FixItem.self), location: .memory)
         try await store.save(FixItem(name: "\0abc"), FixItem(name: ""))
         #expect(try await store.fetch(FixItem.self) { $0.name.count == 4 }.map(\.name) == ["\0abc"])
         #expect(try await store.fetch(FixItem.self) { $0.name.isEmpty }.map(\.name) == [""])
@@ -149,14 +149,14 @@ struct LengthFilterTests {
 
     @Test
     func sqlCannotCallFunctionsWithoutAFilter() async throws {
-        let store = try Store(schema: try Schema(FixItem.self))
+        let store = try Store(schema: try Schema(FixItem.self), location: .memory)
         await #expect(throws: StoreError.self) { try await store.rows("SELECT swift_call()") }
         await #expect(throws: StoreError.self) { try await store.rows("SELECT swift_call('x', 1)") }
     }
 
     @Test
     func functionsRoundTripEveryKindOfValue() async throws {
-        let store = try Store(schema: try Schema(FixItem.self))
+        let store = try Store(schema: try Schema(FixItem.self), location: .memory)
         let echo = FilterFunction { $0[0] }
         for value: SQLiteValue in [.null, .integer(.min), .real(1.5), .text("a\0é"), .text(""), .blob(Data([0, 1])), .blob(Data())] {
             #expect(try await store.rows("SELECT swift_call(?1, ?2)", [.function(echo), value]) == [[value]])
@@ -166,7 +166,7 @@ struct LengthFilterTests {
     @Test
     func anErrorInAFunctionFailsTheQuery() async throws {
         struct Failure: Error { }
-        let store = try Store(schema: try Schema(FixItem.self))
+        let store = try Store(schema: try Schema(FixItem.self), location: .memory)
         await #expect(throws: StoreError.self) { try await store.rows("SELECT swift_call(?1, 1)", [.function(FilterFunction { _ in throw Failure() })]) }
     }
 }

@@ -183,7 +183,7 @@ struct StoreSaveTests {
 
     @Test
     func savesNonIdentifiableValueWithGeneratedIDs() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         try await store.save(SaveNote(text: "one", pinned: true, rating: 4.5))
         try await store.save(SaveNote(text: "two", pinned: false, rating: nil))
 
@@ -195,7 +195,7 @@ struct StoreSaveTests {
 
     @Test
     func savesIdentifiableValueUsingItsID() async throws {
-        let store = try Store(schema: try Schema(SavePerson.self))
+        let store = try Store(schema: try Schema(SavePerson.self), location: .memory)
         try await store.save(SavePerson(id: "ada", name: "Ada", nickname: nil))
 
         #expect(try await store.rows("SELECT id, name, nickname FROM Q_SavePerson") == [
@@ -210,7 +210,7 @@ struct StoreSaveTests {
                                    date: Date(timeIntervalSince1970: 1000), character: "x", string: "hi\0there",
                                    uuid: uuid, url: URL(string: "file:///tmp")!, data: Data(),
                                    mood: .happy, priority: .low, missing: nil)
-        let store = try Store(schema: try Schema(SavePrimitives.self))
+        let store = try Store(schema: try Schema(SavePrimitives.self), location: .memory)
         try await store.save(value)
 
         let rows = try await store.rows("""
@@ -228,7 +228,7 @@ struct StoreSaveTests {
 
     @Test
     func savesSeveralValuesOfDifferentTypesAtOnce() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self, SavePerson.self))
+        let store = try Store(schema: try Schema(SaveNote.self, SavePerson.self), location: .memory)
         try await store.save(SaveNote(text: "a", pinned: false, rating: nil),
                              SavePerson(id: "p", name: "P", nickname: "pp"),
                              SaveNote(text: "b", pinned: true, rating: 1))
@@ -239,7 +239,7 @@ struct StoreSaveTests {
 
     @Test
     func savesOptionalValuesByUnwrappingThem() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         let note: SaveNote? = SaveNote(text: "maybe", pinned: false, rating: nil)
         try await store.save(note)
         #expect(try await store.rows("SELECT text FROM Q_SaveNote") == [[.text("maybe")]])
@@ -249,7 +249,7 @@ struct StoreSaveTests {
 
     @Test
     func nilValueThrowsAndSavesNothing() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         let missing: SaveNote? = nil
 
         await #expect {
@@ -263,7 +263,7 @@ struct StoreSaveTests {
 
     @Test
     func unknownTypeThrowsAndSavesNothing() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
 
         await #expect {
             try await store.save(SaveNote(text: "kept?", pinned: false, rating: nil), SavePlace(city: "Rome"))
@@ -276,13 +276,13 @@ struct StoreSaveTests {
 
     @Test
     func primitiveValueIsNotPartOfSchema() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         await #expect(throws: StoreError.self) { try await store.save("just a string") }
     }
 
     @Test
     func failureRollsBackTheWholeSave() async throws {
-        let store = try Store(schema: try Schema(SavePerson.self, SaveNote.self))
+        let store = try Store(schema: try Schema(SavePerson.self, SaveNote.self), location: .memory)
         let _ = try await store.rows("CREATE TEMP TRIGGER boom BEFORE INSERT ON Q_SaveNote WHEN NEW.text = 'boom' BEGIN SELECT RAISE(ABORT, 'boom'); END")
 
         await #expect {
@@ -299,7 +299,7 @@ struct StoreSaveTests {
 
     @Test
     func savingAnExistingIDUpdatesItsRow() async throws {
-        let store = try Store(schema: try Schema(SavePerson.self))
+        let store = try Store(schema: try Schema(SavePerson.self), location: .memory)
         try await store.save(SavePerson(id: "ada", name: "Ada", nickname: nil))
         try await store.save(SavePerson(id: "ada", name: "Ada Lovelace", nickname: "Countess"))
 
@@ -310,7 +310,7 @@ struct StoreSaveTests {
 
     @Test
     func updatingCanClearAnOptionalField() async throws {
-        let store = try Store(schema: try Schema(SavePerson.self))
+        let store = try Store(schema: try Schema(SavePerson.self), location: .memory)
         try await store.save(SavePerson(id: "ada", name: "Ada", nickname: "A"))
         try await store.save(SavePerson(id: "ada", name: "Ada", nickname: nil))
 
@@ -320,7 +320,7 @@ struct StoreSaveTests {
     @Test
     func updatingAReferencedValueKeepsWhatReferencesIt() async throws {
         // REPLACE would delete the author row, and the delete would cascade to the book
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(Book(id: 1, title: "Engines", author: Author(id: "ada", name: "Ada"), editor: nil,
                                   tags: [], chapters: [], ratings: [:], reviewers: []))
         try await store.save(Author(id: "ada", name: "Ada Lovelace"))
@@ -333,7 +333,7 @@ struct StoreSaveTests {
     func resavingReplacesCollections() async throws {
         let ada = Author(id: "ada", name: "Ada")
         let bob = Author(id: "bob", name: "Bob")
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(Book(id: 1, title: "Draft", author: ada, editor: nil,
                                   tags: ["a", "b"], chapters: [Chapter(title: "Old")],
                                   ratings: ["ada": 2], reviewers: [ada]))
@@ -354,7 +354,7 @@ struct StoreSaveTests {
 
     @Test
     func resavingCanClearASingleRelationship() async throws {
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         let ada = Author(id: "ada", name: "Ada")
         try await store.save(Book(id: 1, title: "T", author: ada, editor: ada, tags: [], chapters: [], ratings: [:], reviewers: []))
         try await store.save(Book(id: 1, title: "T", author: ada, editor: nil, tags: [], chapters: [], ratings: [:], reviewers: []))
@@ -365,7 +365,7 @@ struct StoreSaveTests {
 
     @Test
     func resavingLeavesOtherOwnersCollectionsAlone() async throws {
-        let store = try Store(schema: try Schema(SaveShelf.self))
+        let store = try Store(schema: try Schema(SaveShelf.self), location: .memory)
         try await store.save(SaveShelf(id: 1, labels: ["x"]), SaveShelf(id: 2, labels: ["y"]))
         try await store.save(SaveShelf(id: 1, labels: ["z"]))
 
@@ -379,7 +379,7 @@ struct StoreSaveTests {
 
     @Test
     func singleRelationshipsAreLinkedThroughJoinTables() async throws {
-        let store = try Store(schema: try Schema(SaveTrip.self))
+        let store = try Store(schema: try Schema(SaveTrip.self), location: .memory)
         try await store.save(SaveTrip(name: "away", from: SavePlace(city: "Oslo"), to: SavePlace(city: "Lima")))
 
         #expect(try await store.rows("SELECT id, city FROM Q_SavePlace ORDER BY id") == [
@@ -393,7 +393,7 @@ struct StoreSaveTests {
 
     @Test
     func missingOptionalRelationshipIsNull() async throws {
-        let store = try Store(schema: try Schema(SaveTrip.self))
+        let store = try Store(schema: try Schema(SaveTrip.self), location: .memory)
         try await store.save(SaveTrip(name: "stay", from: SavePlace(city: "Oslo"), to: nil))
 
         // the row exists, recording that the relationship is empty
@@ -405,7 +405,7 @@ struct StoreSaveTests {
     @Test
     func equalNonIdentifiableValuesGetSeparateRows() async throws {
         // without an id, two equal values are still two values
-        let store = try Store(schema: try Schema(SaveTrip.self))
+        let store = try Store(schema: try Schema(SaveTrip.self), location: .memory)
         let home = SavePlace(city: "Oslo")
         try await store.save(SaveTrip(name: "loop", from: home, to: home))
 
@@ -421,7 +421,7 @@ struct StoreSaveTests {
         let book = Book(id: 7, title: "Engines", author: ada, editor: bob,
                         tags: ["math"], chapters: [Chapter(title: "One"), Chapter(title: "Two")],
                         ratings: ["ada": 5], reviewers: [ada, bob])
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book)
 
         // ada and bob are each referenced twice but stored once
@@ -454,7 +454,7 @@ struct StoreSaveTests {
     func emptyCollectionsInsertNoRows() async throws {
         let book = Book(id: 1, title: "Blank", author: Author(id: "a", name: "A"), editor: nil,
                         tags: [], chapters: [], ratings: [:], reviewers: [])
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book)
 
         #expect(try await store.rows("SELECT owner, value FROM Q_Book_editor") == [[.integer(1), .null]])
@@ -465,7 +465,7 @@ struct StoreSaveTests {
 
     @Test
     func arraysKeepDuplicatesInOrder() async throws {
-        let store = try Store(schema: try Schema(RelScrapbook.self))
+        let store = try Store(schema: try Schema(RelScrapbook.self), location: .memory)
         try await store.save(RelScrapbook(pages: [3, 1, 3]))
 
         #expect(try await store.rows("SELECT id FROM Q_RelScrapbook") == [[.integer(1)]])
@@ -481,7 +481,7 @@ struct StoreSaveTests {
         let ada = Author(id: "ada", name: "Ada")
         let first = Book(id: 1, title: "First", author: ada, editor: nil, tags: [], chapters: [], ratings: [:], reviewers: [])
         let second = Book(id: 2, title: "Second", author: ada, editor: ada, tags: [], chapters: [], ratings: [:], reviewers: [ada])
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(first, second)
 
         #expect(try await store.rows("SELECT COUNT(*) FROM Q_Author") == [[.integer(1)]])
@@ -496,7 +496,7 @@ struct StoreSaveTests {
 
     @Test
     func removedSetElementsAreDeleted() async throws {
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book(tags: ["a", "b", "c"]))
         try await store.save(book(tags: ["b"]))
 
@@ -507,7 +507,7 @@ struct StoreSaveTests {
     func removedIdentifiableSetElementsAreDeletedButKeepTheirRows() async throws {
         let ada = Author(id: "ada", name: "Ada")
         let bob = Author(id: "bob", name: "Bob")
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book(reviewers: [ada, bob]))
         try await store.save(book(reviewers: [bob]))
 
@@ -518,7 +518,7 @@ struct StoreSaveTests {
 
     @Test
     func removedPrimitiveArrayElementsAreDeletedAndOrderIsRenumbered() async throws {
-        let store = try Store(schema: try Schema(SaveAlbum.self))
+        let store = try Store(schema: try Schema(SaveAlbum.self), location: .memory)
         try await store.save(SaveAlbum(id: 1, tracks: ["a", "b", "c", "a"], credits: [:], venues: [:]))
         try await store.save(SaveAlbum(id: 1, tracks: ["c"], credits: [:], venues: [:]))
 
@@ -527,7 +527,7 @@ struct StoreSaveTests {
 
     @Test
     func removedCompositeArrayElementsAreDeleted() async throws {
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book(chapters: [Chapter(title: "1"), Chapter(title: "2"), Chapter(title: "3")]))
         try await store.save(book(chapters: [Chapter(title: "2")]))
 
@@ -538,7 +538,7 @@ struct StoreSaveTests {
 
     @Test
     func removedCompositeArrayElementsLeaveNoOrphans() async throws {
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book(chapters: [Chapter(title: "1"), Chapter(title: "2"), Chapter(title: "3")]))
         try await store.save(book(chapters: [Chapter(title: "2")]))
 
@@ -548,7 +548,7 @@ struct StoreSaveTests {
 
     @Test
     func removedDictionaryKeysAreDeletedAndChangedValuesUpdated() async throws {
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book(ratings: ["ada": 1, "bob": 2, "cy": 3]))
         try await store.save(book(ratings: ["bob": 5]))
 
@@ -559,7 +559,7 @@ struct StoreSaveTests {
     func removedIdentifiableDictionaryValuesAreDeleted() async throws {
         let ada = Author(id: "ada", name: "Ada")
         let bob = Author(id: "bob", name: "Bob")
-        let store = try Store(schema: try Schema(SaveAlbum.self))
+        let store = try Store(schema: try Schema(SaveAlbum.self), location: .memory)
         try await store.save(SaveAlbum(id: 1, tracks: [], credits: ["vocals": ada, "drums": bob], venues: [:]))
         try await store.save(SaveAlbum(id: 1, tracks: [], credits: ["drums": ada], venues: [:]))
 
@@ -569,7 +569,7 @@ struct StoreSaveTests {
 
     @Test
     func removedCompositeDictionaryValuesAreDeleted() async throws {
-        let store = try Store(schema: try Schema(SaveAlbum.self))
+        let store = try Store(schema: try Schema(SaveAlbum.self), location: .memory)
         try await store.save(SaveAlbum(id: 1, tracks: [], credits: [:],
                                        venues: ["opening": SavePlace(city: "Oslo"), "closing": SavePlace(city: "Lima")]))
         try await store.save(SaveAlbum(id: 1, tracks: [], credits: [:], venues: ["closing": SavePlace(city: "Rome")]))
@@ -583,7 +583,7 @@ struct StoreSaveTests {
     @Test
     func emptiedCollectionsDeleteEverything() async throws {
         let ada = Author(id: "ada", name: "Ada")
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book(tags: ["a"], chapters: [Chapter(title: "1")], ratings: ["r": 1], reviewers: [ada]))
         try await store.save(book())
 
@@ -594,7 +594,7 @@ struct StoreSaveTests {
 
     @Test
     func shrinkingOneOwnerLeavesOthersAlone() async throws {
-        let store = try Store(schema: try Schema(SaveAlbum.self))
+        let store = try Store(schema: try Schema(SaveAlbum.self), location: .memory)
         try await store.save(SaveAlbum(id: 1, tracks: ["a", "b"], credits: [:], venues: [:]),
                              SaveAlbum(id: 2, tracks: ["c", "d"], credits: [:], venues: [:]))
         try await store.save(SaveAlbum(id: 1, tracks: [], credits: [:], venues: [:]))
@@ -607,7 +607,7 @@ struct StoreSaveTests {
 
     @Test
     func shrinkingSeveralOwnersInOneSave() async throws {
-        let store = try Store(schema: try Schema(SaveAlbum.self))
+        let store = try Store(schema: try Schema(SaveAlbum.self), location: .memory)
         try await store.save(SaveAlbum(id: 1, tracks: ["a", "b"], credits: [:], venues: [:]),
                              SaveAlbum(id: 2, tracks: ["c", "d"], credits: [:], venues: [:]))
         try await store.save(SaveAlbum(id: 1, tracks: ["b"], credits: [:], venues: [:]),
@@ -621,7 +621,7 @@ struct StoreSaveTests {
 
     @Test
     func replacedToOneValueLeavesNoOrphan() async throws {
-        let store = try Store(schema: try Schema(SaveResident.self))
+        let store = try Store(schema: try Schema(SaveResident.self), location: .memory)
         try await store.save(SaveResident(id: 1, home: SavePlace(city: "Oslo")))
         try await store.save(SaveResident(id: 1, home: SavePlace(city: "Lima")))
 
@@ -630,7 +630,7 @@ struct StoreSaveTests {
 
     @Test
     func clearedToOneValueLeavesNoOrphan() async throws {
-        let store = try Store(schema: try Schema(SaveResident.self))
+        let store = try Store(schema: try Schema(SaveResident.self), location: .memory)
         try await store.save(SaveResident(id: 1, home: SavePlace(city: "Oslo")))
         try await store.save(SaveResident(id: 1, home: nil))
 
@@ -654,7 +654,7 @@ struct StoreSaveTests {
     @Test
     func deletingAnOwnerDeletesItsNonIdentifiableValues() async throws {
         let ada = Author(id: "ada", name: "Ada")
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book(chapters: [Chapter(title: "1"), Chapter(title: "2")], reviewers: [ada]))
         try await store.execute("DELETE FROM Q_Book WHERE id = 1")
 
@@ -670,7 +670,7 @@ struct StoreSaveTests {
             SaveFolder(name: "a", children: [SaveFolder(name: "a1", children: [SaveFolder(name: "a1x", children: [])])]),
             SaveFolder(name: "b", children: []),
         ])
-        let store = try Store(schema: try Schema(SaveFolder.self))
+        let store = try Store(schema: try Schema(SaveFolder.self), location: .memory)
         try await store.save(tree, SaveFolder(name: "unrelated", children: []))
         try await store.execute("DELETE FROM Q_SaveFolder WHERE name = 'root'")
 
@@ -681,7 +681,7 @@ struct StoreSaveTests {
     @Test
     func topLevelNonIdentifiableValuesAreNotCleanedUp() async throws {
         // a chapter saved directly has no join row, so nothing removes it
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(Chapter(title: "standalone"), book(chapters: [Chapter(title: "1")]))
         try await store.save(book(chapters: []))
 
@@ -727,7 +727,7 @@ struct StoreSaveTests {
             SaveFolder(name: "a", children: [SaveFolder(name: "a1", children: [])]),
             SaveFolder(name: "b", children: []),
         ])
-        let store = try Store(schema: try Schema(SaveFolder.self))
+        let store = try Store(schema: try Schema(SaveFolder.self), location: .memory)
         try await store.save(tree)
 
         #expect(try await store.rows("SELECT COUNT(*) FROM Q_SaveFolder") == [[.integer(4)]])
@@ -749,7 +749,7 @@ struct StoreSaveTests {
         // the same leaf reached through two paths gets one row
         let leaf = SaveNode(id: 3, children: [], links: [:])
         let root = SaveNode(id: 1, children: [leaf], links: ["mid": SaveNode(id: 2, children: [leaf], links: [:])])
-        let store = try Store(schema: try Schema(SaveNode.self))
+        let store = try Store(schema: try Schema(SaveNode.self), location: .memory)
         try await store.save(root)
 
         #expect(try await store.rows("SELECT id FROM Q_SaveNode ORDER BY id") == [[.integer(1)], [.integer(2)], [.integer(3)]])
@@ -816,7 +816,7 @@ struct StoreSaveTests {
 
     @Test
     func generatedIDsNeverReuseDeletedOnes() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         try await store.save(SaveNote(text: "1", pinned: false, rating: nil), SaveNote(text: "2", pinned: false, rating: nil))
         try await store.execute("DELETE FROM Q_SaveNote WHERE id = 2")
         try await store.save(SaveNote(text: "3", pinned: false, rating: nil))
@@ -830,7 +830,7 @@ struct StoreSaveTests {
 
     @Test
     func generatedIDsFollowRowsInsertedElsewhere() async throws {
-        let store = try Store(schema: try Schema(SaveNote.self))
+        let store = try Store(schema: try Schema(SaveNote.self), location: .memory)
         try await store.execute("INSERT INTO Q_SaveNote (id, text, pinned) VALUES (41, 'manual', 0)")
         try await store.save(SaveNote(text: "next", pinned: false, rating: nil))
 

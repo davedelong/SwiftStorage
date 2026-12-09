@@ -134,7 +134,7 @@ private let dee = FilterPerson(id: 4, name: "Dee Dee", nickname: nil, age: 17, l
 struct FilterTests {
 
     private func people() async throws -> Store {
-        let store = try Store(schema: try Schema(FilterPerson.self))
+        let store = try Store(schema: try Schema(FilterPerson.self), location: .memory)
         // saved out of order: an integer id is the rowid, so results still come back in id order
         try await store.save(cy, ada, dee, bob)
         return store
@@ -191,7 +191,7 @@ struct FilterTests {
 
     @Test
     func genericTypesCanBeFiltered() async throws {
-        let store = try Store(schema: try Schema(FilterBox<Int>.self))
+        let store = try Store(schema: try Schema(FilterBox<Int>.self), location: .memory)
         try await store.save(FilterBox(content: 1, label: "one"), FilterBox(content: 2, label: "two"))
         let found = try await store.fetch(FilterBox<Int>.self) { $0.content > 1 }
         #expect(found.map(\.label) == ["two"])
@@ -659,7 +659,7 @@ struct FilterTests {
 
     @Test
     func nonASCIIMatching() async throws {
-        let store = try Store(schema: try Schema(FilterPet.self))
+        let store = try Store(schema: try Schema(FilterPet.self), location: .memory)
         try await store.save(FilterPet(name: "Zoë"), FilterPet(name: "Rex"))
         #expect(try await store.fetch(FilterPet.self) { $0.name.hasSuffix("ë") }.map(\.name) == ["Zoë"])
         #expect(try await store.fetch(FilterPet.self) { $0.name.hasPrefix("Zo") }.map(\.name) == ["Zoë"])
@@ -798,7 +798,7 @@ struct FilterTests {
                                    character: "é", uuid: uuid, url: URL(string: "https://example.com/a?b=c")!, data: Data([0, 1, 2]))
         let two = FilterPrimitives(int8: 8, uint64: 1, float: 2.5, decimal: 1, character: "x", uuid: UUID(),
                                    url: URL(string: "https://example.com")!, data: Data())
-        let store = try Store(schema: try Schema(FilterPrimitives.self))
+        let store = try Store(schema: try Schema(FilterPrimitives.self), location: .memory)
         try await store.save(one, two)
 
         #expect(try await store.fetch(FilterPrimitives.self) { $0.int8 == -8 } == [one])
@@ -815,7 +815,7 @@ struct FilterTests {
     @Test
     func orderingFollowsStoredFormNotSwift() async throws {
         // allowed for now: Decimal is stored as text and UInt64 by bit pattern, so they sort by that
-        let store = try Store(schema: try Schema(FilterPrimitives.self))
+        let store = try Store(schema: try Schema(FilterPrimitives.self), location: .memory)
         let ten = FilterPrimitives(int8: 0, uint64: .max, float: 0, decimal: 10, character: "a", uuid: UUID(),
                                    url: URL(string: "https://a.com")!, data: Data())
         try await store.save(ten)
@@ -827,14 +827,14 @@ struct FilterTests {
 
     @Test
     func resultsComeBackInSaveOrder() async throws {
-        let store = try Store(schema: try Schema(FilterPet.self))
+        let store = try Store(schema: try Schema(FilterPet.self), location: .memory)
         try await store.save(FilterPet(name: "c"), FilterPet(name: "a"), FilterPet(name: "b"))
         #expect(try await store.fetch(FilterPet.self) { $0.name != "x" }.map(\.name) == ["c", "a", "b"])
     }
 
     @Test
     func filteredValuesIncludeTheirRelationships() async throws {
-        let store = try Store(schema: try Schema(FilterOwner.self))
+        let store = try Store(schema: try Schema(FilterOwner.self), location: .memory)
         let owners = [FilterOwner(name: "Ann", pet: FilterPet(name: "Rex")), FilterOwner(name: "Ben", pet: FilterPet(name: "Tom"))]
         try await store.save(owners[0], owners[1])
         #expect(try await store.fetch(FilterOwner.self) { $0.name == "Ben" } == [owners[1]])
@@ -842,7 +842,7 @@ struct FilterTests {
 
     @Test
     func filteredValuesIncludeTheirCollections() async throws {
-        let store = try Store(schema: try Schema(FilterTagged.self))
+        let store = try Store(schema: try Schema(FilterTagged.self), location: .memory)
         let tagged = [FilterTagged(title: "a", tags: ["x", "y"]), FilterTagged(title: "b", tags: [])]
         try await store.save(tagged[0], tagged[1])
         #expect(try await store.fetch(FilterTagged.self) { $0.title == "a" } == [tagged[0]])
@@ -850,7 +850,7 @@ struct FilterTests {
 
     @Test
     func referencedTypesCanBeFilteredDirectly() async throws {
-        let store = try Store(schema: try Schema(FilterOwner.self))
+        let store = try Store(schema: try Schema(FilterOwner.self), location: .memory)
         try await store.save(FilterOwner(name: "Ann", pet: FilterPet(name: "Rex")))
         #expect(try await store.fetch(FilterPet.self) { $0.name == "Rex" } == [FilterPet(name: "Rex")])
     }
@@ -863,7 +863,7 @@ struct FilterTests {
 
     @Test
     func emptyTableIsEmpty() async throws {
-        let store = try Store(schema: try Schema(FilterPerson.self))
+        let store = try Store(schema: try Schema(FilterPerson.self), location: .memory)
         #expect(try await names(store) { $0.age > 0 } == [])
     }
 

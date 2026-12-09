@@ -56,7 +56,7 @@ struct PropertyFilterTests {
 
     @Test
     func wildcardsInAColumnAreLiteral() async throws {
-        let store = try Store(schema: try Schema(FixItem.self, FixAddress.self))
+        let store = try Store(schema: try Schema(FixItem.self, FixAddress.self), location: .memory)
         try await store.save(FixAddress(street: "100% sure", city: "%"), FixAddress(street: "sure", city: "%"), FixAddress(street: "a_b", city: "_"))
         #expect(try await store.fetch(FixAddress.self) { $0.street.contains($0.city) }.map(\.street) == ["100% sure", "a_b"])
     }

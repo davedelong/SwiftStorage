@@ -67,7 +67,7 @@ struct ErrorTests {
 
     @Test
     func storesOfUnsupportedTypes() {
-        #expect { try Store(storing: Int.self) } throws: { error in
+        #expect { try Store(storing: Int.self, location: .memory) } throws: { error in
             if case .schema(.emptySchema)? = error as? StoreError { return true }
             return false
         }
@@ -75,7 +75,7 @@ struct ErrorTests {
 
     /// Runs `body` with a store whose only table is gone.
     private func withoutTable(_ body: (Store) async throws -> Void) async throws {
-        let store = try Store(schema: try Schema(FilterPet.self))
+        let store = try Store(schema: try Schema(FilterPet.self), location: .memory)
         try await store.save(FilterPet(name: "Rex"))
         _ = try await store.rows("DROP TABLE Q_FilterPet")
         await #expect {

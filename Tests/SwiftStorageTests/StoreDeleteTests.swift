@@ -23,7 +23,7 @@ struct StoreDeleteTests {
     func deletesOnlyTheGivenValue() async throws {
         let ada = SavePerson(id: "ada", name: "Ada", nickname: nil)
         let bob = SavePerson(id: "bob", name: "Bob", nickname: nil)
-        let store = try Store(schema: try Schema(SavePerson.self))
+        let store = try Store(schema: try Schema(SavePerson.self), location: .memory)
         try await store.save(ada, bob)
         try await store.delete(ada)
 
@@ -33,7 +33,7 @@ struct StoreDeleteTests {
     @Test
     func deletesByIDNotByContents() async throws {
         // the row is found by id, even if the value passed in has changed since it was saved
-        let store = try Store(schema: try Schema(SavePerson.self))
+        let store = try Store(schema: try Schema(SavePerson.self), location: .memory)
         try await store.save(SavePerson(id: "ada", name: "Ada", nickname: nil))
         try await store.delete(SavePerson(id: "ada", name: "Someone else", nickname: "?"))
 
@@ -45,7 +45,7 @@ struct StoreDeleteTests {
         let ada = SavePerson(id: "ada", name: "Ada", nickname: nil)
         let bob = SavePerson(id: "bob", name: "Bob", nickname: nil)
         let shelf = SaveShelf(id: 1, labels: ["x"])
-        let store = try Store(schema: try Schema(SavePerson.self, SaveShelf.self))
+        let store = try Store(schema: try Schema(SavePerson.self, SaveShelf.self), location: .memory)
         try await store.save(ada, bob, shelf, SaveShelf(id: 2, labels: []))
         try await store.delete(ada, shelf, bob)
 
@@ -55,7 +55,7 @@ struct StoreDeleteTests {
 
     @Test
     func deletingAnUnsavedValueDoesNothing() async throws {
-        let store = try Store(schema: try Schema(SavePerson.self))
+        let store = try Store(schema: try Schema(SavePerson.self), location: .memory)
         try await store.save(SavePerson(id: "ada", name: "Ada", nickname: nil))
         try await store.delete(SavePerson(id: "nobody", name: "", nickname: nil))
 
@@ -65,7 +65,7 @@ struct StoreDeleteTests {
     @Test
     func deletedValuesCanBeSavedAgain() async throws {
         let ada = SavePerson(id: "ada", name: "Ada", nickname: nil)
-        let store = try Store(schema: try Schema(SavePerson.self))
+        let store = try Store(schema: try Schema(SavePerson.self), location: .memory)
         try await store.save(ada)
         try await store.delete(ada)
         try await store.save(ada)
@@ -81,7 +81,7 @@ struct StoreDeleteTests {
         let bob = Author(id: "bob", name: "Bob")
         let book = Book(id: 1, title: "T", author: ada, editor: bob, tags: ["a"],
                         chapters: [Chapter(title: "1"), Chapter(title: "2")], ratings: ["r": 1], reviewers: [ada, bob])
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book)
         try await store.delete(book)
 
@@ -98,7 +98,7 @@ struct StoreDeleteTests {
         let ada = Author(id: "ada", name: "Ada")
         let first = Book(id: 1, title: "1", author: ada, editor: nil, tags: ["a"], chapters: [Chapter(title: "c1")], ratings: [:], reviewers: [ada])
         let second = Book(id: 2, title: "2", author: ada, editor: ada, tags: ["b"], chapters: [Chapter(title: "c2")], ratings: [:], reviewers: [ada])
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(first, second)
         try await store.delete(first)
 
@@ -109,7 +109,7 @@ struct StoreDeleteTests {
     func deletingANodeKeepsTheNodesItReferenced() async throws {
         let leaf = SaveNode(id: 2, children: [], links: [:])
         let root = SaveNode(id: 1, children: [leaf], links: ["leaf": leaf])
-        let store = try Store(schema: try Schema(SaveNode.self))
+        let store = try Store(schema: try Schema(SaveNode.self), location: .memory)
         try await store.save(root)
         try await store.delete(root)
 
@@ -124,7 +124,7 @@ struct StoreDeleteTests {
     func deletedValueLeavesOptionalRelationshipsEmpty() async throws {
         let ada = Author(id: "ada", name: "Ada")
         let editor = Author(id: "ed", name: "Ed")
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(Book(id: 1, title: "T", author: ada, editor: editor, tags: [], chapters: [], ratings: [:], reviewers: []))
         try await store.delete(editor)
 
@@ -136,7 +136,7 @@ struct StoreDeleteTests {
         let ada = Author(id: "ada", name: "Ada")
         let bob = Author(id: "bob", name: "Bob")
         let cy = Author(id: "cy", name: "Cy")
-        let store = try Store(schema: try Schema(Book.self, SaveAlbum.self))
+        let store = try Store(schema: try Schema(Book.self, SaveAlbum.self), location: .memory)
         try await store.save(Book(id: 1, title: "T", author: ada, editor: nil, tags: [], chapters: [], ratings: [:], reviewers: [bob, cy]),
                              SaveAlbum(id: 1, tracks: [], credits: ["vocals": bob, "drums": cy], venues: [:]))
         try await store.delete(bob)
@@ -151,7 +151,7 @@ struct StoreDeleteTests {
         let b = SaveNode(id: 2, children: [], links: [:])
         let c = SaveNode(id: 3, children: [], links: [:])
         let root = SaveNode(id: 10, children: [a, b, c], links: [:])
-        let store = try Store(schema: try Schema(SaveNode.self))
+        let store = try Store(schema: try Schema(SaveNode.self), location: .memory)
         try await store.save(root)
         try await store.delete(b)
 
@@ -166,7 +166,7 @@ struct StoreDeleteTests {
         let ada = Author(id: "ada", name: "Ada")
         let other = SavePerson(id: "p", name: "P", nickname: nil)
         let book = Book(id: 1, title: "T", author: ada, editor: nil, tags: [], chapters: [], ratings: [:], reviewers: [])
-        let store = try Store(schema: try Schema(Book.self, SavePerson.self))
+        let store = try Store(schema: try Schema(Book.self, SavePerson.self), location: .memory)
         try await store.save(book, other)
 
         await #expect {
@@ -183,7 +183,7 @@ struct StoreDeleteTests {
     func deletingARequiredValueAlongWithItsOwnerIsFine() async throws {
         let ada = Author(id: "ada", name: "Ada")
         let book = Book(id: 1, title: "T", author: ada, editor: nil, tags: [], chapters: [], ratings: [:], reviewers: [])
-        let store = try Store(schema: try Schema(Book.self))
+        let store = try Store(schema: try Schema(Book.self), location: .memory)
         try await store.save(book)
         try await store.delete(ada, book)
 
@@ -193,7 +193,7 @@ struct StoreDeleteTests {
 
     @Test
     func typeNotInSchemaThrows() async throws {
-        let store = try Store(schema: try Schema(SaveShelf.self))
+        let store = try Store(schema: try Schema(SaveShelf.self), location: .memory)
         await #expect {
             try await store.delete(SavePerson(id: "a", name: "A", nickname: nil))
         } throws: { error in
@@ -205,7 +205,7 @@ struct StoreDeleteTests {
     @Test
     func computedIDsCantBeDeleted() async throws {
         let value = DeleteComputedID(name: "n")
-        let store = try Store(schema: try Schema(DeleteComputedID.self))
+        let store = try Store(schema: try Schema(DeleteComputedID.self), location: .memory)
         try await store.save(value)
 
         await #expect {

@@ -102,7 +102,7 @@ struct ArithmeticFilterTests {
         struct Sizes: Equatable {
             let int8: Int8, int16: Int16, int32: Int32, int64: Int64, uint8: UInt8, uint16: UInt16, uint32: UInt32, uint64: UInt64, uint: UInt
         }
-        let store = try Store(schema: try Schema(Sizes.self))
+        let store = try Store(schema: try Schema(Sizes.self), location: .memory)
         let sizes = Sizes(int8: 1, int16: 2, int32: 3, int64: 4, uint8: 5, uint16: 6, uint32: 7, uint64: 8, uint: 9)
         try await store.save(sizes)
         #expect(try await store.fetch(Sizes.self) { $0.int8 + 1 == 2 && $0.int16 - 1 == 1 && $0.int32 * 2 == 6 && $0.int64 / 2 == 2 } == [sizes])
@@ -122,7 +122,7 @@ struct ArithmeticFilterTests {
 
     @Test
     func wholeDoublesDivideAsDoubles() async throws {
-        let store = try Store(schema: try Schema(FixItem.self))
+        let store = try Store(schema: try Schema(FixItem.self), location: .memory)
         try await store.save(FixItem(name: "a", price: 5))
         #expect(try await store.fetch(FixItem.self) { $0.price / 2 == 2.5 }.count == 1)
     }

@@ -38,7 +38,7 @@ struct StoredFilterTests {
     private static let teams = [reds, blues]
 
     private func store() async throws -> Store {
-        let store = try Store(schema: try Schema(StoredTeam.self))
+        let store = try Store(schema: try Schema(StoredTeam.self), location: .memory)
         try await store.save(Self.reds, Self.blues, Self.players[5])
         return store
     }
@@ -208,7 +208,7 @@ struct StoredFilterTests {
 
     @Test
     func nothingStored() async throws {
-        let store = try Store(schema: try Schema(FixPerson.self))
+        let store = try Store(schema: try Schema(FixPerson.self), location: .memory)
         try await store.save(Fix.ben)
         #expect(try await store.fetch(FixPerson.self) { _ in Stored(FixPet.self).allSatisfy { $0.age > 100 } }.count == 1)
         #expect(try await store.fetch(FixPerson.self) { _ in Stored(FixPet.self).contains { $0.age > 0 } }.isEmpty)

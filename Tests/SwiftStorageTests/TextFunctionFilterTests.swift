@@ -56,7 +56,7 @@ struct TextFunctionFilterTests {
 
     @Test
     func composedAndDecomposedAccentsMatch() async throws {
-        let store = try Store(schema: try Schema(FixItem.self))
+        let store = try Store(schema: try Schema(FixItem.self), location: .memory)
         try await store.save(FixItem(name: "caf\u{e9}"), FixItem(name: "cafe\u{301}"), FixItem(name: "cafe"))
         #expect(try await store.fetch(FixItem.self) { $0.name.localizedStandardContains("cafe") }.count == 3)
         #expect(try await store.fetch(FixItem.self) { $0.name.caseInsensitiveCompare("CAF\u{c9}") == .orderedSame }.count == 2)
@@ -92,7 +92,7 @@ struct TextFunctionFilterTests {
 
     @Test
     func localizedStandardCompareOrdersNumbersLikeTheFinder() async throws {
-        let store = try Store(schema: try Schema(FixItem.self))
+        let store = try Store(schema: try Schema(FixItem.self), location: .memory)
         try await store.save(FixItem(name: "file 2"), FixItem(name: "file 10"))
         #expect(try await store.fetch(FixItem.self) { $0.name.localizedStandardCompare("file 9") == .orderedAscending }.map(\.name) == ["file 2"])
     }
@@ -108,7 +108,7 @@ struct TextFunctionFilterTests {
     @Test
     func compareWithALocale() async throws {
         // in Turkish, a lowercase I has no dot
-        let store = try Store(schema: try Schema(FixItem.self))
+        let store = try Store(schema: try Schema(FixItem.self), location: .memory)
         try await store.save(FixItem(name: "TITLE"))
         let turkish = Locale(identifier: "tr_TR"), english = Locale(identifier: "en_US")
         for locale in [turkish, english] {

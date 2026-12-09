@@ -17,7 +17,7 @@ struct StoreTests {
     func createStoreWithSingleType() throws {
         let schema = try Schema(SchemaNote.self)
         let types = schema.coreTypes.map(ObjectIdentifier.init)
-        _ = try Store(schema: schema)
+        _ = try Store(schema: schema, location: .memory)
         
         #expect(types == [ObjectIdentifier(SchemaNote.self)])
     }
@@ -26,7 +26,7 @@ struct StoreTests {
     func createStoreWithMultipleTypes() throws {
         let schema = try Schema(SchemaPerson.self, SchemaNote.self)
         let types = Set(schema.coreTypes.map(ObjectIdentifier.init))
-        _ = try Store(schema: schema)
+        _ = try Store(schema: schema, location: .memory)
         
         #expect(types == [ObjectIdentifier(SchemaPerson.self), ObjectIdentifier(SchemaNote.self)])
     }
@@ -34,13 +34,13 @@ struct StoreTests {
     @Test
     func createStoreWithMultiValueField() throws {
         let schema = try Schema(SchemaTagged.self)
-        _ = try Store(schema: schema)
+        _ = try Store(schema: schema, location: .memory)
     }
     
     @Test
     func createStoreWithRelationships() throws {
         let schema = try Schema(Book.self)
-        _ = try Store(schema: schema)
+        _ = try Store(schema: schema, location: .memory)
     }
 
     // MARK: - Database file
@@ -171,8 +171,8 @@ struct StoreTests {
 
     @Test
     func memoryStoresAreIndependent() async throws {
-        let a = try Store(schema: try Schema(SchemaPerson.self))
-        let b = try Store(schema: try Schema(SchemaNote.self))
+        let a = try Store(schema: try Schema(SchemaPerson.self), location: .memory)
+        let b = try Store(schema: try Schema(SchemaNote.self), location: .memory)
         #expect(try await a.sqlTableNames == ["Q_SchemaPerson"])
         #expect(try await b.sqlTableNames == ["Q_SchemaNote"])
     }

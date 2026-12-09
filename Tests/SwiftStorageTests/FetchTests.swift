@@ -22,7 +22,7 @@ struct FetchTests {
     private let cat = Player(id: 3, name: "Cat")
 
     private func store() async throws -> Store {
-        let store = try Store(storing: Player.self, Entry.self)
+        let store = try Store(storing: Player.self, Entry.self, location: .memory)
         try await store.save(ann, bob, cat)
         return store
     }
@@ -62,11 +62,11 @@ struct FetchTests {
             fetch.limit = 0
         }
         await #expect(processExitsWith: .failure) {
-            let store = try Store(storing: Player.self)
+            let store = try Store(storing: Player.self, location: .memory)
             _ = try await store.fetchAll(Player.self, limit: 0)
         }
         await #expect(processExitsWith: .failure) { @MainActor in
-            let store = try Store(storing: Player.self)
+            let store = try Store(storing: Player.self, location: .memory)
             let players = store.observeAll(Player.self)
             players.limit = 0
         }

@@ -83,7 +83,7 @@ struct StoreQueryTests {
 
     @Test
     func countOfAnEmptyStore() async throws {
-        let store = try Store(schema: try Schema(FixPerson.self))
+        let store = try Store(schema: try Schema(FixPerson.self), location: .memory)
         #expect(try await store.count(of: FixPerson.self) == 0)
         #expect(try await store.count(of: FixPerson.self) { $0.age > 0 } == 0)
     }
@@ -103,7 +103,7 @@ struct StoreQueryTests {
 
     @Test
     func existsInAnEmptyStore() async throws {
-        let store = try Store(schema: try Schema(FixPerson.self))
+        let store = try Store(schema: try Schema(FixPerson.self), location: .memory)
         #expect(try await store.exists(FixPerson.self) == false)
         #expect(try await store.exists(FixPerson.self) { _ in Filter(and: []) } == false)
     }
@@ -134,14 +134,14 @@ struct StoreQueryTests {
 
     @Test
     func firstOfAnEmptyStore() async throws {
-        let store = try Store(schema: try Schema(FixPerson.self))
+        let store = try Store(schema: try Schema(FixPerson.self), location: .memory)
         #expect(try await store.first(FixPerson.self) == nil)
     }
 
     // MARK: - Delete
 
     private func owners() async throws -> Store {
-        let store = try Store(schema: try Schema(QueryOwner.self))
+        let store = try Store(schema: try Schema(QueryOwner.self), location: .memory)
         let cars = ["a", "b", "c", "d"].map { QueryCar(id: $0) }
         try await store.save(QueryOwner(id: 1, name: "Al", car: cars[0], spare: cars[3], rentals: [cars[2], cars[3]], address: FixAddress(city: "Rome")),
                              QueryOwner(id: 2, name: "Bo", car: cars[1], address: FixAddress(city: "Oslo")),
@@ -234,7 +234,7 @@ struct StoreQueryTests {
     @Test
     func manyValues() async throws {
         // more than fit in one statement's parameters
-        let store = try Store(schema: try Schema(QueryCar.self))
+        let store = try Store(schema: try Schema(QueryCar.self), location: .memory)
         for start in stride(from: 0, to: 35_000, by: 5_000) {
             _ = try await store.rows("INSERT INTO Q_QueryCar (id, wheels) WITH RECURSIVE n(i) AS (SELECT \(start) UNION ALL SELECT i + 1 FROM n WHERE i < \(start + 4_999)) SELECT 'car' || i, i FROM n")
         }
@@ -257,7 +257,7 @@ struct StoreQueryTests {
     // MARK: - Delete all
 
     private func entries() async throws -> Store {
-        let store = try Store(schema: try Schema(QueryEntry.self))
+        let store = try Store(schema: try Schema(QueryEntry.self), location: .memory)
         try await store.save(QueryEntry(text: "a"), QueryEntry(text: "b", isDone: true), QueryEntry(text: "b", note: "x", place: FixAddress(city: "Rome")))
         return store
     }
@@ -296,7 +296,7 @@ struct StoreQueryTests {
 
     @Test
     func deletesEveryCopyOfAValue() async throws {
-        let store = try Store(schema: try Schema(QueryEntry.self))
+        let store = try Store(schema: try Schema(QueryEntry.self), location: .memory)
         let full = QueryEntry(text: "a", note: "x", place: FixAddress(city: "Rome"))
         try await store.save(QueryEntry(text: "a"), full, QueryEntry(text: "a"))
         #expect(try await store.deleteAll(QueryEntry.self) { $0 == QueryEntry(text: "a") } == 2)
@@ -307,7 +307,7 @@ struct StoreQueryTests {
 
     @Test
     func ownersLoseDeletedValues() async throws {
-        let store = try Store(schema: try Schema(QueryLog.self))
+        let store = try Store(schema: try Schema(QueryLog.self), location: .memory)
         let (a, b, c) = (QueryEntry(text: "a"), QueryEntry(text: "b"), QueryEntry(text: "c"))
         try await store.save(QueryLog(id: 1, pinned: b, entries: [a, b, c], byName: ["x": a, "y": b]), QueryLog(id: 2, pinned: a))
         #expect(try await store.deleteAll(QueryEntry.self) { $0.text == "b" } == 3)
@@ -377,7 +377,7 @@ struct StoreQueryTests {
     @MainActor
     @Test
     func conformancesCanBeIsolatedToTheMainActor() async throws {
-        let store = try Store(schema: try Schema(QueryNote.self))
+        let store = try Store(schema: try Schema(QueryNote.self), location: .memory)
         try await store.save(QueryNote(number: 1, text: "a"), QueryNote(number: 2, text: "b"), QueryNote(number: 3, text: "c"))
         let note = Matcher<QueryNote, QueryNote>()
         #expect(try await store.delete(QueryNote.self) { $0.text == "a" } == 1)

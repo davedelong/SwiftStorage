@@ -50,7 +50,7 @@ struct ChangeLogTests {
         "Q_ChangeBook_ratings", "Q_ChangePerson", "Q_ChangeNote",
     ]
 
-    private func store() throws -> Store { try Store(storing: ChangeBook.self, ChangeOther.self) }
+    private func store() throws -> Store { try Store(storing: ChangeBook.self, ChangeOther.self, location: .memory) }
 
     // MARK: - The log
 

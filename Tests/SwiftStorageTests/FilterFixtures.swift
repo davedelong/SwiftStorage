@@ -105,7 +105,7 @@ enum Fix {
     static let everyone = [ann, ben, josé, family]
 
     static func store() async throws -> Store {
-        let store = try Store(schema: try Schema(FixPerson.self))
+        let store = try Store(schema: try Schema(FixPerson.self), location: .memory)
         try await store.save(family, josé, ben, ann)
         return store
     }

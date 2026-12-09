@@ -35,7 +35,7 @@ struct OverloadOuter: Equatable { var name: String; var left: OverloadMiddle; va
 struct OverloadFilterTests {
 
     private func ids(_ items: Array<OverloadItem>, _ filter: (Matcher<OverloadItem, OverloadItem>) -> SwiftStorage.Filter<OverloadItem>) async throws -> Array<Int> {
-        let store = try Store(schema: try Schema(OverloadItem.self))
+        let store = try Store(schema: try Schema(OverloadItem.self), location: .memory)
         for item in items { try await store.save(item) }
         return try await store.fetch(OverloadItem.self, where: filter).map(\.id)
     }
@@ -74,7 +74,7 @@ struct OverloadFilterTests {
         let rex = FixPet(id: 1, name: "Rex", nickname: "R")
         let people = [FixPerson(id: 1, name: "R", nickname: "Rex", pets: [rex]), FixPerson(id: 2, name: "x", nickname: nil, pets: [rex]),
                       FixPerson(id: 3, name: "R", nickname: "R", pets: [])]
-        let store = try Store(schema: try Schema(FixPerson.self))
+        let store = try Store(schema: try Schema(FixPerson.self), location: .memory)
         for person in people { try await store.save(person) }
         func ids(_ filter: (Matcher<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>) async throws -> Array<Int> {
             try await store.fetch(FixPerson.self, where: filter).map(\.id)
@@ -155,7 +155,7 @@ struct OverloadFilterTests {
         let spare = OverloadMiddle(label: "x", inner: OverloadInner(name: "a"), spare: OverloadInner(name: "a"))
         let all = [OverloadOuter(name: "same", left: a, right: a), OverloadOuter(name: "inner differs", left: a, right: b),
                    OverloadOuter(name: "one spare", left: a, right: spare), OverloadOuter(name: "two spares", left: spare, right: spare)]
-        let store = try Store(schema: try Schema(OverloadOuter.self))
+        let store = try Store(schema: try Schema(OverloadOuter.self), location: .memory)
         for outer in all { try await store.save(outer) }
 
         #expect(try await store.fetch(OverloadOuter.self) { $0.left == $0.right } == all.filter { $0.left == $0.right })

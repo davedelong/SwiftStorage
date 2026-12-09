@@ -30,7 +30,7 @@ struct OperatorFilterTests {
         for a in values {
             for b in values { rows.append(OperatorRow(id: rows.count, a: a, b: b)) }
         }
-        let store = try Store(schema: try Schema(OperatorRow<V>.self))
+        let store = try Store(schema: try Schema(OperatorRow<V>.self), location: .memory)
         for row in rows { try await store.save(row) }
 
         func ids(_ match: Match<V>) async throws -> Array<Int> { try await store.fetch(OperatorRow<V>.self, where: match).map(\.id) }

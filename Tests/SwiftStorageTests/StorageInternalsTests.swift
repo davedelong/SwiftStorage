@@ -89,7 +89,7 @@ struct StorageInternalsTests {
     @Test(arguments: ["UPDATE Q_UnreadableCollections_ids SET value = 'x'", "UPDATE Q_UnreadableCollections_names SET key = 'x'",
                       "UPDATE Q_UnreadableCollections_list SET value = 'x'"])
     func unreadableElements(_ sql: String) async throws {
-        let store = try Store(schema: try Schema(UnreadableCollections.self))
+        let store = try Store(schema: try Schema(UnreadableCollections.self), location: .memory)
         try await store.save(UnreadableCollections(id: 1, ids: [UUID()], names: [UUID(): "a"], list: [UUID()]))
         _ = try await store.rows(sql)
         await #expect { try await store.fetchAll(UnreadableCollections.self) } throws: { error in
