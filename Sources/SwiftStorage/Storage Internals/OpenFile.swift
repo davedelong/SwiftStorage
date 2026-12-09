@@ -45,7 +45,7 @@ internal final class OpenFile: Sendable {
     /// A connection to the database at `location`, for a store. Throws if another store already has it open.
     static func connect(to location: Store.Location) throws(StoreError) -> sending Connection {
         do {
-            guard case .file(let url) = location else { return try Connection(location: location) }
+            guard case .file(let url, _) = location else { return try Connection(location: location) }
 
             // it's nobody else's job to make this one's folder
             if url == Store.Location.defaultURL {

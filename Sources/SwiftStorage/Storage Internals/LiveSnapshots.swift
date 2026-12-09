@@ -41,10 +41,10 @@ internal final class LiveSnapshots: Sendable {
 
     /// Pins the version of the database that `executor` is reading, in a transaction.
     func pin(_ executor: any SQLExecutor) throws -> PinnedSnapshot? {
-        guard case .file(let url) = location else { return nil }
+        guard case .file(let url, let protection) = location else { return nil }
         let snapshot = try Snapshot(of: executor)
         let reader = try state.withLock { state in
-            let reader = if let existing = state.reader { existing } else { try SnapshotReader(url) }
+            let reader = if let existing = state.reader { existing } else { try SnapshotReader(url, protection: protection) }
             state.reader = reader
             return reader
         }

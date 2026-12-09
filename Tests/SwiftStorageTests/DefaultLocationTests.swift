@@ -38,7 +38,7 @@ struct DefaultLocationTests {
 
     @Test
     func inApplicationSupport() throws {
-        guard case .file(let url) = Store.Location.default else {
+        guard case .file(let url, nil) = Store.Location.default else {
             Issue.record("It's not a file")
             return
         }
@@ -58,7 +58,7 @@ struct DefaultLocationTests {
             #expect(expected.path().hasPrefix(support.path()))
             do {
                 let store = try Store(storing: DefaultThing.self)
-                guard case .file(let url) = await store.location else {
+                guard case .file(let url, nil) = await store.location else {
                     Issue.record("It's not a file")
                     return
                 }

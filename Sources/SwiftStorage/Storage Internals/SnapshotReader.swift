@@ -42,10 +42,13 @@ internal final class SnapshotReader: Sendable {
     // separate, so that pinning doesn't wait for loading
     private let holder: Mutex<Holder>
 
-    init(_ url: URL) throws(SQLiteError) {
-        self.loader = Mutex(try Connection(location: .file(url), readOnly: true))
-        self.holder = Mutex(Holder(connection: try Connection(location: .file(url), readOnly: true)))
+    init(_ url: URL, protection: Store.FileProtection? = nil) throws(SQLiteError) {
+        self.loader = Mutex(try Connection(location: .file(url, protection: protection), readOnly: true))
+        self.holder = Mutex(Holder(connection: try Connection(location: .file(url, protection: protection), readOnly: true)))
     }
+
+    /// The flags that its connections were opened with.
+    var openFlags: Array<Int32> { [loader.withLock { $0.openFlags }, holder.withLock { $0.connection.openFlags }] }
 
     /// The snapshots in use.
     var pinCount: Int { holder.withLock { $0.pinned.count } }

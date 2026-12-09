@@ -17,8 +17,8 @@ internal final class ReaderPool: Sendable {
     private final class Reader: @unchecked Sendable {
         let connection: Connection
 
-        init(_ url: URL) throws(SQLiteError) {
-            connection = try Connection(location: .file(url), readOnly: true)
+        init(_ url: URL, protection: Store.FileProtection?) throws(SQLiteError) {
+            connection = try Connection(location: .file(url, protection: protection), readOnly: true)
         }
     }
 
@@ -31,14 +31,16 @@ internal final class ReaderPool: Sendable {
     }
 
     private let url: URL
+    private let protection: Store.FileProtection?
     private let limit: Int
     private let state = Mutex(State())
 
     /// How many connections are open.
     var count: Int { state.withLock { $0.count } }
 
-    init(_ url: URL, limit: Int = 4) {
+    init(_ url: URL, protection: Store.FileProtection? = nil, limit: Int = 4) {
         self.url = url
+        self.protection = protection
         self.limit = limit
     }
 
@@ -65,7 +67,7 @@ internal final class ReaderPool: Sendable {
         if let reader { return reader }
 
         do {
-            return try Reader(url)
+            return try Reader(url, protection: protection)
         } catch {
             // let something else try
             let next = state.withLock { state -> CheckedContinuation<Reader?, Never>? in

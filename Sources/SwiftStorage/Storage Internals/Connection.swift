@@ -40,6 +40,12 @@ internal final class Connection: SQLExecutor {
     
     let maximumParameterCount: Int
     
+    /// The flags it was opened with.
+    let openFlags: Int32
+    
+    /// The file it's of, if it was opened with any protection.
+    private let protectedFile: URL?
+    
     /// The file a store has open. It's released after `deinit` closes the handle.
     var file: OpenFile?
     
@@ -58,24 +64,40 @@ internal final class Connection: SQLExecutor {
     /// A `readOnly` connection can only open a file that a store already has open.
     init(location: Store.Location, readOnly: Bool = false) throws(SQLiteError) {
         let path: String
+        var protection: Store.FileProtection?
+        var protectedFile: URL?
         switch location {
-            case .memory: path = ":memory:"
-            case .file(let url): path = url.path(percentEncoded: false)
+            case .memory:
+                path = ":memory:"
+            case .file(let url, let requested):
+                path = url.path(percentEncoded: false)
+                protection = requested
+                if let requested, requested != .unprotected { protectedFile = url }
+        }
+        
+        if readOnly == false, let protection, case .file(let url, _) = location {
+            do {
+                try protection.apply(to: url)
+            } catch {
+                throw SQLiteError(protecting: url, error)
+            }
         }
         
         var handle: OpaquePointer?
-        let flags = (readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE) | SQLITE_OPEN_NOMUTEX
+        let flags = (protection?.openFlag ?? 0) | (readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE) | SQLITE_OPEN_NOMUTEX
         let rc = sqlite3_open_v2(path, &handle, flags, nil)
         
         guard rc == SQLITE_OK, let handle else {
             // sqlite3_open_v2 usually returns a handle even on failure, purely so the error can be read from it
-            let error = SQLiteError(code: rc, message: nil, handle: handle)
+            let error = SQLiteError(code: rc, message: nil, handle: handle).checkingProtection(of: protectedFile)
             sqlite3_close_v2(handle)
             throw error
         }
         
         self.maximumParameterCount = Int(sqlite3_limit(handle, SQLITE_LIMIT_VARIABLE_NUMBER, -1))
         self.handle = handle
+        self.openFlags = flags
+        self.protectedFile = protectedFile
         sqlite3_extended_result_codes(handle, 1)
         // another process could be writing, and a checkpoint can briefly get in the way of opening a snapshot
         sqlite3_busy_timeout(handle, 5000)
@@ -110,7 +132,7 @@ internal final class Connection: SQLExecutor {
         do {
             return try perform(handle)
         } catch let err as SQLiteError {
-            throw err
+            throw err.checkingProtection(of: protectedFile)
         } catch {
             throw .init(code: SQLITE_ERROR, message: "\(error)", handle: nil)
         }

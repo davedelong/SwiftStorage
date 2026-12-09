@@ -16,13 +16,18 @@ public actor Store {
         /// A private, temporary database that is discarded when the store is deallocated.
         case memory
         /// A database file, which is created if it doesn't already exist.
-        case file(URL)
+        ///
+        /// `protection` is when the file can be used while the device is locked. Without it, that's up to the system, and an existing file isn't changed.
+        case file(URL, protection: FileProtection? = nil)
 
         /// A database file in the user's Application Support folder, in a folder of its own named for the app.
         ///
         /// It's the same file every time, so an app's data is there the next time it's launched. It's named for the app's
         /// bundle identifier, or if it doesn't have one, such as a command-line tool, for its process.
         public static var `default`: Location { .file(defaultURL) }
+
+        /// The same file as `default`, which can be used when `protection` says.
+        public static func `default`(protection: FileProtection) -> Location { .file(defaultURL, protection: protection) }
 
         internal static var defaultURL: URL {
             url(in: applicationSupport, bundleIdentifier: Bundle.main.bundleIdentifier, processName: ProcessInfo.processInfo.processName)
@@ -97,8 +102,8 @@ public actor Store {
             self.changes = changes
             let snapshots = LiveSnapshots(location: location, changes: changes)
             self.snapshots = snapshots
-            if case .file(let url) = location, try connection.query("PRAGMA journal_mode") == [[.text("wal")]] {
-                self.readers = ReaderPool(url)
+            if case .file(let url, let protection) = location, try connection.query("PRAGMA journal_mode") == [[.text("wal")]] {
+                self.readers = ReaderPool(url, protection: protection)
             } else {
                 self.readers = nil
             }

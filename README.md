@@ -54,6 +54,24 @@ let store = try Store(storing: Book.self, location: .file(url))
 let temporary = try Store(storing: Book.self, location: .memory)
 ```
 
+### File Protection
+
+To choose when the database can be used on a device that's locked with a passcode:
+
+```swift
+let store = try Store(storing: Book.self, location: .default(protection: .complete))
+let other = try Store(storing: Book.self, location: .file(url, protection: .completeUnlessOpen))
+```
+
+- `.complete`: only while the device is unlocked
+- `.completeUnlessOpen`: while it's unlocked, or for as long as the store has been open since it was
+- `.completeUntilFirstUserAuthentication`: any time after it's first unlocked, which is normally the system's default
+- `.unprotected`: always
+
+This applies to all of the database's files. If they already exist, they're changed when the store is opened. Without a `protection`, they're left as they are.
+
+When the files can't be used, the store throws `StoreError.fileProtected`. With `.complete`, that's whenever the device is locked, so background tasks, widgets and other extensions, and observed queries won't work then. Don't use it for a store that they need.
+
 ## Fetching
 
 ```swift
