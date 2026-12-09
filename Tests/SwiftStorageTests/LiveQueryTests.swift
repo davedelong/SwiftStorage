@@ -183,7 +183,8 @@ struct LiveQueryTests {
         let people = store.observeAll(LivePerson.self)
         try await store.settle()
         #expect(try await store.wakesQueries(saving: LiveOther(id: 1)) == false)
-        #expect(try await store.wakesQueries(saving: ann))
+        #expect(try await store.wakesQueries(saving: ann) == false)
+        #expect(try await store.wakesQueries(saving: LivePerson(id: 1, name: "Anne")))
         try await store.settle()
         // saving a book saves its author
         #expect(try await store.wakesQueries(saving: LiveBook(id: 1, author: ann)))

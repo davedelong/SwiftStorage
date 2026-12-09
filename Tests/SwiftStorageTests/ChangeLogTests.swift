@@ -184,17 +184,17 @@ struct ChangeLogTests {
         let book = book
         try await store.save(book)
         let changes = try await store.changes { try $0.save(book) }
-        #expect(changes == (everyBookTable, 1))
+        #expect(changes == ([], 0))
     }
 
     @Test
     func savingOnlyChangesTheTablesInvolved() async throws {
         let store = try store()
         try await store.save(book)
-        let author = author
+        let author = ChangePerson(id: "author", name: "new")
         #expect(try await store.changes { try $0.save(author) } == (["Q_ChangePerson"], 1))
         #expect(try await store.changes { try $0.save(ChangeOther(id: 1)) } == (["Q_ChangeOther"], 1))
-        #expect(try await store.changes { try $0.save(ChangeOther(id: 1), author) } == (["Q_ChangeOther", "Q_ChangePerson"], 1))
+        #expect(try await store.changes { try $0.save(ChangeOther(id: 2), ChangePerson(id: "new")) } == (["Q_ChangeOther", "Q_ChangePerson"], 1))
     }
 
     @Test

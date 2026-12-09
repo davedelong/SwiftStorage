@@ -120,6 +120,26 @@ internal struct StoredTable: Identifiable {
                                where: .inExpression(.columnName(nil, nil, "owner"), negated: false, owners))
     }
     
+    /// Changes `columns` of one row, binding their values and then its id.
+    func update(_ columns: Array<Name<SQLiteSyntax.Column>>) -> UpdateStatement {
+        let assignments = columns.map { UpdateStatement.SetElement(target: .columnName($0), expression: .bindParameter(.next)) }
+        return UpdateStatement(qualifiedTableName: QualifiedTableName(tableName: tableName), set: List(assignments),
+                               where: .columnName(nil, nil, "id") == .bindParameter(.next))
+    }
+    
+    /// Deletes one row, binding its primary key.
+    var deleteRow: DeleteStatement {
+        let matches = primaryKey.map { Expression.columnName(nil, nil, $0) == .bindParameter(.next) }
+        return DeleteStatement(qualifiedTableName: QualifiedTableName(tableName: tableName),
+                               where: matches.dropFirst().reduce(matches[0]) { $0 && $1 })
+    }
+    
+    /// The type of the values that a multi-value table's rows refer to, if they're not primitive.
+    var valueTarget: TypeDescriptor? {
+        for case .foreignKey("value", let target, _) in columns { return target }
+        return nil
+    }
+    
     private mutating func resolveCreate(using schema: Schema) {
         create = CreateTableStatement(name: tableName, ifNotExists: true)
         for col in columns {

@@ -52,8 +52,10 @@ internal struct ValueFetcher {
 
     /// Reads the rows of `type` (all of them, or just `ids`), plus everything they reference that isn't read yet.
     /// Returns the ids of the rows read, in save order.
+    ///
+    /// - Parameter includingIdentifiable: Whether to read the Identifiable values they reference.
     @discardableResult
-    mutating func load(_ type: TypeDescriptor, ids: Array<SQLiteValue>?) throws -> Array<SQLiteValue> {
+    mutating func load(_ type: TypeDescriptor, ids: Array<SQLiteValue>?, includingIdentifiable: Bool = true) throws -> Array<SQLiteValue> {
         var loaded = Array<SQLiteValue>()
         var queue = [(type: type, ids: ids)]
 
@@ -92,7 +94,7 @@ internal struct ValueFetcher {
                     rows.records[StoredRows.Key(type: type.id, id: owner)]?.related[fieldName, default: []]
                         .append(StoredRows.JoinRow(key: values["key"], order: order, value: value))
 
-                    if let target, value != .null, rows.records[StoredRows.Key(type: target.id, id: value)] == nil {
+                    if let target, includingIdentifiable || target.isIdentifiable == false, value != .null, rows.records[StoredRows.Key(type: target.id, id: value)] == nil {
                         referenced[target.id, default: (target, [])].ids.append(value)
                     }
                 }

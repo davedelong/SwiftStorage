@@ -239,6 +239,21 @@ extension SQLExecutor {
         }
     }
 
+    /// Runs a single statement that produces no rows, once with each of `bindings`.
+    func query(_ sql: String, each bindings: Array<Array<SQLiteValue>>) throws(SQLiteError) {
+        try withStatement(sql) { handle, statement in
+            for values in bindings {
+                for (offset, value) in values.enumerated() {
+                    let rc = value.bind(to: statement, at: Int32(offset + 1))
+                    guard rc == SQLITE_OK else { throw SQLiteError(code: rc, message: nil, handle: handle) }
+                }
+                let rc = sqlite3_step(statement)
+                guard rc == SQLITE_DONE else { throw SQLiteError(code: rc, message: nil, handle: handle) }
+                sqlite3_reset(statement)
+            }
+        }
+    }
+
     /// The `CREATE TABLE` text of each table in the database, keyed by lowercased table name.
     /// SQLite's internal tables (like `sqlite_sequence`) are excluded.
     var tableDefinitions: Dictionary<Name<Table>, String> {
