@@ -28,6 +28,8 @@ internal final class ReaderPool: Sendable {
         var count = 0
         /// Tasks that need one, longest-waiting first. They're given nil to open their own.
         var waiting = Array<CheckedContinuation<Reader?, Never>>()
+        /// Once it's closed, connections are closed instead of being reused, and none are opened.
+        var isClosed = false
     }
 
     private let url: URL
@@ -51,9 +53,22 @@ internal final class ReaderPool: Sendable {
         return try body(reader.connection)
     }
 
+    /// Closes the connections, or for ones in use, once they're done. Using it afterwards throws `SQLiteError.closed`.
+    func close() {
+        let (idle, waiting) = state.withLock { state in
+            state.isClosed = true
+            defer { state.idle.removeAll(); state.waiting.removeAll() }
+            return (state.idle, state.waiting)
+        }
+        for reader in idle { reader.connection.close() }
+        // they're told to open their own, which they now can't
+        for continuation in waiting { continuation.resume(returning: nil) }
+    }
+
     private func take() async throws -> Reader {
         let reader: Reader? = await withCheckedContinuation { continuation in
             let isReady: (Reader?)? = state.withLock { state in
+                if state.isClosed { return .some(nil) }
                 if let idle = state.idle.popLast() { return .some(idle) }
                 if state.count < limit {
                     state.count += 1
@@ -67,12 +82,20 @@ internal final class ReaderPool: Sendable {
         if let reader { return reader }
 
         do {
-            return try Reader(url, protection: protection)
+            // the files might be gone
+            if state.withLock({ $0.isClosed }) { throw SQLiteError.closed }
+            let reader = try Reader(url, protection: protection)
+            // it could have closed while this was opening
+            if state.withLock({ $0.isClosed }) {
+                reader.connection.close()
+                throw SQLiteError.closed
+            }
+            return reader
         } catch {
             // let something else try
             let next = state.withLock { state -> CheckedContinuation<Reader?, Never>? in
                 if state.waiting.isEmpty == false { return state.waiting.removeFirst() }
-                state.count -= 1
+                if state.isClosed == false { state.count -= 1 }
                 return nil
             }
             next?.resume(returning: nil)
@@ -81,11 +104,15 @@ internal final class ReaderPool: Sendable {
     }
 
     private func give(_ reader: Reader) {
+        var isClosed = false
         let next = state.withLock { state -> CheckedContinuation<Reader?, Never>? in
+            isClosed = state.isClosed
+            if isClosed { return nil }
             if state.waiting.isEmpty == false { return state.waiting.removeFirst() }
             state.idle.append(reader)
             return nil
         }
+        if isClosed { reader.connection.close() }
         next?.resume(returning: reader)
     }
 }

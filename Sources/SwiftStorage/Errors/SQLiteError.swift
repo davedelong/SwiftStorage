@@ -20,6 +20,15 @@ public struct SQLiteError: Error, CustomStringConvertible {
     internal let systemError: Int32?
     /// The file that can't be used because it's protected.
     internal private(set) var protectedFile: URL?
+    /// Whether it's because the connection was closed, which only happens when its store is destroyed.
+    internal private(set) var isClosed = false
+
+    /// The connection was closed.
+    internal static var closed: SQLiteError {
+        var error = SQLiteError(code: SQLITE_MISUSE, message: "the store was destroyed", handle: nil)
+        error.isClosed = true
+        return error
+    }
 
     public var description: String { "SQLite error \(code): \(message)" }
     

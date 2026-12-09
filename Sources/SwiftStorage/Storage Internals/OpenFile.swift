@@ -42,6 +42,34 @@ internal final class OpenFile: Sendable {
         _ = OpenFile.all.withLock { $0.remove(id) }
     }
 
+    /// Deletes the database file at `url`, and the ones SQLite keeps beside it. Throws if a store has it open.
+    static func delete(_ url: URL) throws(StoreError) {
+        try all.withLock { open throws(StoreError) in
+            if let id = ID(url), open.contains(id) { throw .alreadyOpen(url) }
+            try deleteFiles(url)
+        }
+    }
+
+    /// Deletes the files of the database that this is, which its store has closed.
+    func delete(_ url: URL) throws(StoreError) {
+        // locked, so that no other store can open the file part of the way through
+        try OpenFile.all.withLock { _ throws(StoreError) in try OpenFile.deleteFiles(url) }
+    }
+
+    private static func deleteFiles(_ url: URL) throws(StoreError) {
+        let path = url.path(percentEncoded: false)
+        // the database last: a journal left without it could be mistaken for a new database's
+        for suffix in ["-journal", "-wal", "-shm", ""] {
+            do {
+                try FileManager.default.removeItem(atPath: path + suffix)
+            } catch CocoaError.fileNoSuchFile {
+                continue
+            } catch {
+                throw StoreError(error)
+            }
+        }
+    }
+
     /// A connection to the database at `location`, for a store. Throws if another store already has it open.
     static func connect(to location: Store.Location) throws(StoreError) -> sending Connection {
         do {

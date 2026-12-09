@@ -20,6 +20,7 @@ internal final class LiveSnapshots: Sendable {
     private struct State {
         var tracked = Array<Tracked>()
         var reader: SnapshotReader?
+        var isClosed = false
     }
 
     private let location: Store.Location
@@ -44,11 +45,23 @@ internal final class LiveSnapshots: Sendable {
         guard case .file(let url, let protection) = location else { return nil }
         let snapshot = try Snapshot(of: executor)
         let reader = try state.withLock { state in
+            if state.isClosed { throw SQLiteError.closed }
             let reader = if let existing = state.reader { existing } else { try SnapshotReader(url, protection: protection) }
             state.reader = reader
             return reader
         }
         return try reader.pin(snapshot)
+    }
+
+    /// Closes the connections that snapshots are read with, after which they can't be pinned or loaded.
+    func close() {
+        let reader = state.withLock { state in
+            state.isClosed = true
+            state.tracked.removeAll()
+            defer { state.reader = nil }
+            return state.reader
+        }
+        reader?.close()
     }
 
     /// `pin` needs something to have been written since the write-ahead log was last empty, such as when the file was opened.

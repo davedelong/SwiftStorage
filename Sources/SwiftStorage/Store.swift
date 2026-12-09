@@ -66,6 +66,8 @@ public actor Store {
     
     private let migrator: any StoreMigrator
     
+    private var isDestroyed = false
+    
     internal var sqlTableNames: Set<Name<Table>> {
         get throws {
             let tables = try connection.tableDefinitions
@@ -134,8 +136,38 @@ public actor Store {
         }
     }
 
+    // MARK: - Destroying
+
+    /// Deletes the database at `location`: its file, and the ones SQLite keeps beside it.
+    ///
+    /// It's fine if there isn't one. An in-memory location has nothing to delete. If a store in this process has the file open,
+    /// this throws `StoreError.alreadyOpen`; use that store's `destroy()` instead.
+    public static func destroy(at location: Location) throws(StoreError) {
+        guard case .file(let url, _) = location else { return }
+        try OpenFile.delete(url)
+    }
+
+    /// Closes the store and deletes its database, as `destroy(at:)` does.
+    ///
+    /// Afterwards, using the store throws `StoreError.destroyed`, and observed queries stop updating. A new store can be opened at
+    /// the same location, and starts out empty. Destroying a store again does nothing.
+    public func destroy() throws(StoreError) {
+        guard isDestroyed == false else { return }
+        isDestroyed = true
+
+        notice?.stop()
+        // the connections to the file are closed before it's deleted, and the store's last, since it could still be writing the log
+        readers?.close()
+        snapshots.close()
+        connection.close()
+        guard case .file(let url, _) = location, let file = connection.file else { return }
+        defer { connection.file = nil }
+        try file.delete(url)
+    }
+
     /// Updates live queries if another process has changed what they're of.
     internal func findOtherChanges() {
+        guard isDestroyed == false else { return }
         Store.findOtherChanges(connection, changes, snapshots)
     }
 

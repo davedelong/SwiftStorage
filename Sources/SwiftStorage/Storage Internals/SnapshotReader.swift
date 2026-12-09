@@ -47,6 +47,17 @@ internal final class SnapshotReader: Sendable {
         self.holder = Mutex(Holder(connection: try Connection(location: .file(url, protection: protection), readOnly: true)))
     }
 
+    /// Closes its connections. Snapshots that are still pinned can't be loaded any more.
+    func close() {
+        loader.withLock { $0.close() }
+        holder.withLock { holder in
+            holder.connection.close()
+            holder.held = nil
+        }
+    }
+
+    var isClosed: Bool { loader.withLock { $0.isClosed } && holder.withLock { $0.connection.isClosed } }
+
     /// The flags that its connections were opened with.
     var openFlags: Array<Int32> { [loader.withLock { $0.openFlags }, holder.withLock { $0.connection.openFlags }] }
 

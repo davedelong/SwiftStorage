@@ -36,7 +36,8 @@ extension SQLExecutor {
 /// (the `Store` actor) to serialize access.
 internal final class Connection: SQLExecutor {
     
-    private let handle: OpaquePointer
+    /// nil once it's closed.
+    private var handle: OpaquePointer?
     
     let maximumParameterCount: Int
     
@@ -127,7 +128,24 @@ internal final class Connection: SQLExecutor {
         sqlite3_close_v2(handle)
     }
     
+    /// Closes the handle, after which using the connection throws `SQLiteError.closed`. Does nothing if it's already closed.
+    ///
+    /// `file` is kept, so that no other store can open the file until it's released.
+    func close() {
+        guard let handle else { return }
+        // any transaction is rolled back, and the hooks that refer to this go away with the handle
+        sqlite3_close_v2(handle)
+        self.handle = nil
+        tracers.removeAll()
+        changedTables.removeAll()
+        onCommit = nil
+        sharedChanges = nil
+    }
+    
+    var isClosed: Bool { handle == nil }
+    
     func withHandle<T>(_ perform: (OpaquePointer) throws -> T) throws(SQLiteError) -> T {
+        guard let handle else { throw SQLiteError.closed }
         defer { reportChanges() }
         do {
             return try perform(handle)
@@ -147,11 +165,12 @@ internal final class Connection: SQLExecutor {
     
     func unregister(_ id: StatementTracerID) {
         tracers.removeAll { $0.id == id }
-        if tracers.isEmpty { sqlite3_trace_v2(handle, 0, nil, nil) }
+        if tracers.isEmpty, let handle { sqlite3_trace_v2(handle, 0, nil, nil) }
     }
     
     /// SQLite only allows one trace per connection, so this one calls every tracer.
     private func startTracing() {
+        guard let handle else { return }
         // unretained, because the connection closes the handle before it goes away
         let context = Unmanaged.passUnretained(self).toOpaque()
         sqlite3_trace_v2(handle, UInt32(SQLITE_TRACE_STMT), { _, context, _, sql in
@@ -164,6 +183,7 @@ internal final class Connection: SQLExecutor {
     }
     
     private func startTrackingChanges() {
+        guard let handle else { return }
         // unretained, as for tracing
         let context = Unmanaged.passUnretained(self).toOpaque()
         // called for every row, including ones changed by triggers and foreign keys
@@ -186,7 +206,7 @@ internal final class Connection: SQLExecutor {
     
     private func reportChanges() {
         // a rollback forgets the changes, so if there are any and the transaction is over, they were committed
-        guard changedTables.isEmpty == false, sqlite3_get_autocommit(handle) != 0 else { return }
+        guard changedTables.isEmpty == false, let handle, sqlite3_get_autocommit(handle) != 0 else { return }
         let tables = Set(changedTables.map { Name<Table>($0) })
         changedTables.removeAll()
         let others = sharedChanges?.didCommit() ?? []

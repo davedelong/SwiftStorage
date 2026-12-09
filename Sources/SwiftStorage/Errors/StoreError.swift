@@ -19,6 +19,9 @@ public enum StoreError: Error {
     /// The database file can't be used right now, because of its `FileProtection`. It can be once the device is unlocked.
     case fileProtected(URL)
     
+    /// The store was destroyed, so it can't be used any more.
+    case destroyed
+    
     /// A table the schema needs already exists in the database, but with an incompatible definition.
     case incompatibleTable(String, Array<TableIncompatibility>)
     
@@ -51,7 +54,11 @@ public enum StoreError: Error {
         } else if let schema = error as? SchemaError {
             self = .schema(schema)
         } else if let sqlite = error as? SQLiteError {
-            self = sqlite.protectedFile.map { .fileProtected($0) } ?? .sqlite(sqlite)
+            if sqlite.isClosed {
+                self = .destroyed
+            } else {
+                self = sqlite.protectedFile.map { .fileProtected($0) } ?? .sqlite(sqlite)
+            }
         } else {
             self = .unknown(error)
         }

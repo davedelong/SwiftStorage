@@ -110,6 +110,7 @@ internal final class ChangeNotice: Sendable {
     private let name: String
     private let sender = UInt64.random(in: 1 ... .max)
     private let token = Mutex<Int32?>(nil)
+    private let isStopped = Atomic(false)
 
     init(_ name: String) {
         self.name = name
@@ -122,7 +123,7 @@ internal final class ChangeNotice: Sendable {
     /// Calls `handler` after anything else posts a notice.
     func listen(_ handler: @escaping @Sendable () -> Void) {
         token.withLock { token in
-            guard token == nil else { return }
+            guard token == nil, isStopped.load(ordering: .relaxed) == false else { return }
             var new: Int32 = 0
             let status = notify_register_dispatch(name, &new, .global()) { [sender] token in
                 var lastSender: UInt64 = 0
@@ -131,6 +132,15 @@ internal final class ChangeNotice: Sendable {
             }
             // without it, this process just finds out about changes later, when it makes one of its own
             if status == NOTIFY_STATUS_OK { token = new }
+        }
+    }
+
+    /// Stops listening for good.
+    func stop() {
+        token.withLock { token in
+            isStopped.store(true, ordering: .relaxed)
+            if let token { notify_cancel(token) }
+            token = nil
         }
     }
 

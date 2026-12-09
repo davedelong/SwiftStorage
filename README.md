@@ -242,6 +242,19 @@ try await store.transaction { transaction in
 
 If the closure throws an error, everything it did is undone. The closure isn't `async`, so nothing else can change the store until it's done, and observed queries only update once, at the end.
 
+### Destroying a Store
+
+To close a store and delete its database:
+
+```swift
+try await store.destroy()
+try Store.destroy(at: .file(url))
+```
+
+Using a store after it's destroyed throws `StoreError.destroyed`, and its observed queries stop updating, keeping the values they had. Opening a new store at the same location starts out empty. `Store.destroy(at:)` deletes a database without opening it, and throws `StoreError.alreadyOpen` if a store in this process has it open. Either way, it's fine if there's nothing to delete.
+
+Only destroy a database that no other process is using. They can't be stopped, and what happens to them when its files are deleted depends on the system.
+
 ## Identity
 
 A type that is `Identifiable` with a *stored* `id` property is uniquely referenced by that id in the database:

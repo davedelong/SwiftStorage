@@ -291,6 +291,26 @@ enum ReadmeExamples {
         }
 
         @Test
+        func destroying() async throws {
+            do {
+                let store = try Store(storing: Book.self, location: .file(url))
+                try await store.save(books[0])
+                try await store.destroy()
+                await #expect(throws: StoreError.self) { try await store.save(books[0]) }
+            }
+            #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) == false)
+            do {
+                let store = try Store(storing: Book.self, location: .file(url))
+                try await store.save(books[0])
+                #expect(throws: StoreError.self) { try Store.destroy(at: .file(url)) }
+            }
+            try Store.destroy(at: .file(url))
+            #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) == false)
+            // the store in memory
+            try await store.destroy()
+        }
+
+        @Test
         func transactions() async throws {
             try await saveAll()
             try await store.save(Book(id: 5, title: "First Edition", author: ada, format: .ebook, published: cutoff, isAvailable: true, tags: [], reviews: []))
