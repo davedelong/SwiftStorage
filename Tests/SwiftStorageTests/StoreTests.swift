@@ -126,7 +126,7 @@ struct StoreTests {
     @Test
     func fileCanBeReopenedAfterAStoreFailsToOpen() throws {
         try withTemporaryDatabase { url in
-            try seed(url, "CREATE TABLE Q_SchemaPerson (id INTEGER NOT NULL PRIMARY KEY, nickname TEXT) STRICT")
+            try seed(url, "CREATE TABLE Q_SchemaPerson (id INTEGER NOT NULL PRIMARY KEY, nickname TEXT) STRICT; INSERT INTO Q_SchemaPerson (id) VALUES (1)")
             for _ in 1 ... 2 {
                 // the same failure both times, rather than the file being open
                 #expect(try storeFailure(schema: try Schema(SchemaPerson.self), url: url) != nil)
@@ -252,7 +252,7 @@ struct StoreTests {
     func incompatibleTableThrows() throws {
         try withTemporaryDatabase { url in
             // `name` is required, so it can't be added to existing rows
-            try seed(url, "CREATE TABLE Q_SchemaPerson (id INTEGER NOT NULL PRIMARY KEY, nickname TEXT) STRICT")
+            try seed(url, "CREATE TABLE Q_SchemaPerson (id INTEGER NOT NULL PRIMARY KEY, nickname TEXT) STRICT; INSERT INTO Q_SchemaPerson (id) VALUES (1)")
             let name = try #require(try baseTable(for: SchemaPerson.self).columnDefinition("name"))
 
             let failure = try #require(try storeFailure(schema: try Schema(SchemaPerson.self), url: url))
@@ -265,7 +265,7 @@ struct StoreTests {
     func incompatibilityChangesNothing() throws {
         // the Person table can't be migrated, so neither its droppable column nor the Note table may be touched
         try withTemporaryDatabase { url in
-            try seed(url, "CREATE TABLE Q_SchemaPerson (id INTEGER NOT NULL PRIMARY KEY, nickname TEXT, age INTEGER) STRICT")
+            try seed(url, "CREATE TABLE Q_SchemaPerson (id INTEGER NOT NULL PRIMARY KEY, nickname TEXT, age INTEGER) STRICT; INSERT INTO Q_SchemaPerson (id) VALUES (1)")
 
             #expect(try storeFailure(schema: try Schema(SchemaPerson.self, SchemaNote.self), url: url) != nil)
 

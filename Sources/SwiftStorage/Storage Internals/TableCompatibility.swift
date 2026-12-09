@@ -14,8 +14,11 @@ public enum TableIncompatibility: Equatable, Sendable, CustomStringConvertible {
     
     case cannotAlterPrimaryKey
     
-    /// The existing table has a column the schema doesn't know about, and rows can't be inserted without a value for it.
+    /// The schema has a field that can't be nil, and there are already stored values that wouldn't have one.
     case cannotAddRequiredColumn(ColumnDefinition)
+    
+    /// The schema has a relationship that can't be nil, and there are already stored values that wouldn't have one.
+    case cannotAddRequiredRelationship(_ field: String)
     
     case invalidColumnType(Name<Column>, oldType: TypeName?, newType: TypeName?)
     
@@ -35,6 +38,8 @@ public enum TableIncompatibility: Equatable, Sendable, CustomStringConvertible {
                 return "The primary key of a table cannot be altered"
             case .cannotAddRequiredColumn(let col):
                 return "Adding column '\(col.name.value)' requires it be nullable or provide a default value"
+            case .cannotAddRequiredRelationship(let field):
+                return "Adding '\(field)' requires it be optional"
             case .invalidColumnType(let name, oldType: let old, newType: let new):
                 return "Cannot change type of column '\(name.value)' from \(old?.sqlDescription ?? "none") to \(new?.sqlDescription ?? "none")"
             case .cannotAlterColumnNullability(let col):
@@ -49,6 +54,7 @@ public enum TableIncompatibility: Equatable, Sendable, CustomStringConvertible {
 
 extension CreateTableStatement {
     
+    /// What's different about a table in the database. The problems might not be, depending on what's in it.
     func diff(from existingSQL: String) -> (Array<TableIncompatibility>, Array<AlterTableStatement>) {
         guard let existing = try? CreateTableStatement(parsing: existingSQL) else {
             return ([.unreadableDefinition(sql: existingSQL)], [])
@@ -137,7 +143,7 @@ extension CreateTableStatement {
                 case (true, true):
                     break
                 case (true, false):
-                    // TODO: this is ok if all existing values are non-null
+                    // this is ok if all existing values are non-null
                     problems.append(.cannotAlterColumnNullability(newCol))
                     continue
             }

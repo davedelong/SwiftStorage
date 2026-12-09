@@ -804,7 +804,7 @@ struct StoreSaveTests {
         let shelves = (1...4).map { SaveShelf(id: $0, labels: ["x\($0)"]) }
         let schema = try Schema(SaveShelf.self)
         let connection = try Connection(location: .memory)
-        try DefaultMigrator().migrate(existingTables: [:], schema: schema, using: connection)
+        try DefaultMigrator().migrate(to: schema, using: connection)
         _ = try writing(shelves, schema: schema, connection: connection)
 
         let replacements = (1...4).map { SaveShelf(id: $0, labels: ["y\($0)"]) }
@@ -844,7 +844,7 @@ struct StoreSaveTests {
                          parameterLimit: Int? = nil) throws -> (statements: Array<String>, connection: Connection) {
         let connection = try existing ?? {
             let c = try Connection(location: .memory)
-            try DefaultMigrator().migrate(existingTables: [:], schema: schema, using: c)
+            try DefaultMigrator().migrate(to: schema, using: c)
             return c
         }()
         let executor = LimitedExecutor(base: connection, maximumParameterCount: parameterLimit ?? connection.maximumParameterCount)

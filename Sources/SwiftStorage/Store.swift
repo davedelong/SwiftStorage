@@ -103,8 +103,7 @@ public actor Store {
                 self.readers = nil
             }
             
-            let existingTables = try self.connection.tableDefinitions
-            try migrator.migrate(existingTables: existingTables, schema: schema, using: connection)
+            try migrator.migrate(to: schema, using: connection)
             
             if let file = connection.file {
                 connection.sharedChanges = try SharedChanges(tables: Set(tables.map(\.tableName)), executor: connection)

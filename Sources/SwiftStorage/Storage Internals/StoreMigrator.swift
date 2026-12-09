@@ -5,48 +5,209 @@
 //  Created by Dave DeLong on 11/28/26.
 //
 
+import SQLite3
 import SQLiteSyntax
 
 internal protocol StoreMigrator {
-    func migrate(existingTables: Dictionary<Name<Table>, String>, schema: Schema, using connection: any SQLExecutor) throws
+    /// Makes the database's tables the ones that `schema` needs. If it can't, it doesn't change anything.
+    func migrate(to schema: Schema, using connection: any SQLExecutor) throws
 }
 
 struct DefaultMigrator: StoreMigrator {
     
-    func migrate(existingTables: Dictionary<Name<Table>, String>, schema: Schema, using connection: any SQLExecutor) throws {
-        let newTables = schema.storedTables
+    func migrate(to schema: Schema, using connection: any SQLExecutor) throws {
+        // Rebuilding a table drops the original, which mustn't delete everything that refers to it, or have to leave
+        // triggers that still make sense. These can't be changed during a transaction.
+        try connection.execute("PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON")
+        defer { try? connection.execute("PRAGMA foreign_keys = ON; PRAGMA legacy_alter_table = OFF") }
         
-        var actions = Array<any Syntax>()
-        
-        for table in newTables {
-            if let existingSQL = existingTables[table.tableName] {
-                
-                let (problems, alterations) = table.create.diff(from: existingSQL)
-                if problems.isEmpty == false {
-                    throw StoreError.incompatibleTable(table.tableName.value, problems)
-                }
-                actions.append(contentsOf: alterations)
-            } else {
-                // this is a brand-new table
-                actions.append(table.create)
+        // all of it, so that nothing can change between being checked and being migrated
+        try connection.transaction { _ in
+            let existingTables = try connection.tableDefinitions
+            let migrations = try schema.storedTables.map {
+                try TableMigration(of: $0, from: existingTables, schema: schema, using: connection)
             }
             
-        }
-        
-        actions.append(contentsOf: newTables.compactMap(\.index))
-        // after every table, since a trigger can name any of them
-        actions.append(contentsOf: newTables.compactMap(\.cleanup))
-        
-        var statements = Array<String>()
-        // convert the changes to SQL before attempting to execute any
-        // this will catch any version requirement mismatches
-        for action in actions {
-            let sql = try action.sql()
-            statements.append(sql)
-        }
-        
-        try connection.transaction { handle in
-            try statements.forEach { try handle.execute($0) }
+            // convert the changes to SQL before attempting to execute any
+            // this will catch any version requirement mismatches
+            var statements = try migrations.flatMap { try $0.statements() }
+            statements += try schema.storedTables.compactMap(\.index).map { try $0.sql() }
+            // after every table, since a trigger can name any of them
+            statements += try schema.storedTables.compactMap(\.cleanup).map { try $0.sql() }
+            try statements.forEach { try connection.execute($0) }
+            
+            for migration in migrations where migration.needsRebuild {
+                let name = migration.table.tableName
+                guard try connection.query("PRAGMA foreign_key_check(\(name.quoted))").isEmpty else {
+                    throw SQLiteError(code: SQLITE_CONSTRAINT, message: "\(name.value) refers to values that aren't stored", handle: nil)
+                }
+            }
         }
     }
+}
+
+/// What has to be done to a table.
+private struct TableMigration {
+    
+    let table: StoredTable
+    /// `nil` if it's a new table.
+    private let existing: CreateTableStatement?
+    private let alterations: Array<AlterTableStatement>
+    /// SQLite can't change a column, so some changes need a new table that everything's copied to.
+    private(set) var needsRebuild = false
+    
+    /// Throws if it can't be done, which can depend on what's stored.
+    init(of table: StoredTable, from existingTables: Dictionary<Name<Table>, String>, schema: Schema, using executor: any SQLExecutor) throws {
+        self.table = table
+        let contents = TableContents(table: table, schema: schema, existingTables: existingTables, executor: executor)
+        
+        guard let existingSQL = existingTables[table.tableName] else {
+            self.existing = nil
+            self.alterations = []
+            // everything that's already stored would be without one
+            if let field = table.requiredRelationship, try contents.isMissingRelationships() {
+                throw StoreError.incompatibleTable(table.tableName.value, [.cannotAddRequiredRelationship(field)])
+            }
+            return
+        }
+        
+        let (problems, alterations) = table.create.diff(from: existingSQL)
+        let remaining = try problems.filter { try contents.allow($0) == false }
+        if remaining.isEmpty == false { throw StoreError.incompatibleTable(table.tableName.value, remaining) }
+        
+        self.existing = try CreateTableStatement(parsing: existingSQL)
+        self.alterations = alterations
+        // an alteration that isn't adding or dropping a column would need a newer SQLite
+        self.needsRebuild = problems.isEmpty == false || alterations.contains { alteration in
+            if case .alter = alteration.action { return true }
+            return false
+        }
+    }
+    
+    func statements() throws -> Array<String> {
+        guard let existing else { return [try table.create.sql()] }
+        guard needsRebuild else { return try alterations.map { try $0.sql() } }
+        
+        let temporary = Name<Table>("SwiftStorage_rebuilding")
+        var create = table.create
+        create.tableName = temporary
+        
+        let kept = Set(existing.columns.map(\.name))
+        var columns = table.create.columns.filter { kept.contains($0.name) }.map(\.name.quoted)
+        // values are fetched in this order. It's the same as an integer primary key
+        if table.hasIntegerKey == false { columns.insert("rowid", at: 0) }
+        let list = columns.joined(separator: ", ")
+        
+        let name = table.tableName.quoted
+        return [
+            try create.sql(),
+            "INSERT INTO \(temporary.quoted) (\(list)) SELECT \(list) FROM \(name)",
+            // along with its index and trigger, which are created again after this
+            "DROP TABLE \(name)",
+            "ALTER TABLE \(temporary.quoted) RENAME TO \(name)",
+        ]
+    }
+}
+
+/// Decides whether what's in a table can be kept in spite of what's different about it.
+private struct TableContents {
+    
+    let table: StoredTable
+    let schema: Schema
+    let existingTables: Dictionary<Name<Table>, String>
+    let executor: any SQLExecutor
+    
+    private func exists(_ name: Name<Table>, where condition: String = "true") throws -> Bool {
+        try executor.query("SELECT 1 FROM \(name.quoted) WHERE \(condition) LIMIT 1").isEmpty == false
+    }
+    
+    func allow(_ problem: TableIncompatibility) throws -> Bool {
+        switch problem {
+            case .cannotAddRequiredColumn:
+                return try exists(table.tableName) == false
+                
+            case .cannotAlterColumnNullability(let column):
+                if try exists(table.tableName, where: "\(column.name.quoted) IS NULL") { return false }
+                return try table.requiredRelationship == nil || isMissingRelationships() == false
+                
+            case .invalidColumnType(let name, let old, let new):
+                // ids have to match what refers to them
+                guard let type = table.primitiveType(of: name) else { return false }
+                if try exists(table.tableName) == false { return true }
+                guard old == .integer, new == .real else { return false }
+                // not every number that's stored this way, such as a date
+                let limit: Int64
+                switch type {
+                    case is Double.Type: limit = 1 << 53
+                    case is Float.Type: limit = 1 << 24
+                    default: return false
+                }
+                // larger than this, there are integers that can't be represented
+                return try exists(table.tableName, where: "\(name.quoted) NOT BETWEEN -\(limit) AND \(limit)") == false
+                
+            case .mismatchedTableConstraints(let existing, let expected):
+                // a relationship that's becoming optional, or that isn't anymore, does something else when its value is deleted
+                return Set(existing.map(\.withoutActions)) == Set(expected.map(\.withoutActions))
+                
+            case .unreadableDefinition, .cannotAlterPrimaryKey, .cannotAddRequiredRelationship, .mismatchedTableOptions:
+                return false
+        }
+    }
+    
+    /// Whether there's anything stored without a row in this relationship's table, which might not exist.
+    func isMissingRelationships() throws -> Bool {
+        guard case .multiValue(let type, _) = table.kind, let owner = schema.directTable(for: type.id),
+              existingTables[owner.tableName] != nil else { return false }
+        guard existingTables[table.tableName] != nil else { return try exists(owner.tableName) }
+        
+        func list(_ columns: Array<Name<Column>>) -> String { columns.map(\.quoted).joined(separator: ", ") }
+        return try exists(owner.tableName, where: """
+            (\(list(owner.sqlNames("id")))) NOT IN (SELECT \(list(table.sqlNames("owner"))) FROM \(table.tableName.quoted))
+            """)
+    }
+}
+
+extension StoredTable {
+    
+    /// The name of the to-one relationship this is for, if it can't be nil.
+    fileprivate var requiredRelationship: String? {
+        guard case .multiValue(let type, let name) = kind, let field = type.fields?.first(where: { $0.name == name }),
+              field.type.isComposite, field.type.isOptional == false else { return nil }
+        return name
+    }
+    
+    fileprivate var hasIntegerKey: Bool {
+        for case .primaryKey(_, .integer, _) in columns { return true }
+        return false
+    }
+    
+    /// The type of the primitives in a column, if it isn't (part of) an id.
+    fileprivate func primitiveType(of column: Name<SQLiteSyntax.Column>) -> (any PrimitiveType.Type)? {
+        for case .direct(column, _, _) in columns {
+            switch kind {
+                case .direct(let type):
+                    return type.fields?.first { $0.name == column.value }?.type.primitiveSingleValueType
+                case .multiValue(let type, let name):
+                    switch type.fields?.first(where: { $0.name == name })?.type.kind {
+                        case .array(let element), .set(let element): return element.primitiveSingleValueType
+                        case .dictionary(let key, let value): return (column == "key" ? key : value).primitiveSingleValueType
+                        default: return nil
+                    }
+            }
+        }
+        return nil
+    }
+}
+
+extension TableConstraint {
+    /// Without what a foreign key does when what it refers to changes.
+    fileprivate var withoutActions: TableConstraint {
+        guard case .foreignKey(let columns, var foreignKey) = constraint else { return self }
+        foreignKey.actions = []
+        return TableConstraint(name: name, constraint: .foreignKey(columnNameList: columns, foreignKey: foreignKey))
+    }
+}
+
+extension Name {
+    fileprivate var quoted: String { "\"\(value)\"" }
 }

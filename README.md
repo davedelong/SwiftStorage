@@ -127,6 +127,23 @@ let front = try await store.fetch(Seat.self) { $0.id.section == "A" && $0.id.num
 
 Such an id can hold other structs like it, but not optionals, collections, or anything that's `Identifiable` itself. Values can be sorted by the id's properties, but not by the id as a whole.
 
+## Migration
+
+When a store opens a file that was made for an older version of its types, it changes the tables to match, and keeps what's stored. These changes are automatic:
+
+- Adding an optional field, or an array, set, or dictionary (which starts out empty)
+- Removing a field, other than `id`, along with what's stored in it
+- Making a required field optional
+- Making an optional field required, as long as none of the stored values are nil
+- Changing an integer to a larger one, or a `Float` to a `Double`
+- Changing an integer to a `Double` or `Float`, as long as it can represent all of the stored values exactly (up to 2⁵³, or 2²⁴ for a `Float`)
+- Changing between a primitive and a `RawRepresentable` type that's backed by it
+- Adding a required field, or changing a primitive to a different type, as long as no values of the type that has the field are stored
+
+Anything else, such as changing the type of an `id`, throws `StoreError.incompatibleTable` and leaves the file as it was. Renaming a field is the same as removing it and adding another.
+
+All integers are stored the same way, so changing to a smaller one isn't noticed right away: it's fetching a value that doesn't fit that throws an error. Don't change between signed integers and `UInt` or `UInt64`, where numbers that don't fit become different numbers.
+
 ## Other Processes
 
 Several processes, such as an app and its extensions, can each have a store with the same database file. When one of them changes something, observed queries in the others are updated.
@@ -136,7 +153,7 @@ This needs a table named `SwiftStorage_changes`, where each store notes what it 
 ## Caveats
 
 - Only one `Store` in a process can have a particular database file open, including the default one
-- Simple migrations: optional fields can be added, and non-`id` fields may be removed. Just about everything else is an error
+- Some changes to types can't be migrated; see [Migration](#migration)
 - Deletion logic may change
     - if you delete an `Identifiable` object that is referenced by another type, should that deletion A) fail, because the other object requires it (current behavior) or B) also delete the other object?
 

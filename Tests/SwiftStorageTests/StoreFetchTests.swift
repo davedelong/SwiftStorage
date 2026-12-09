@@ -490,7 +490,7 @@ struct StoreFetchTests {
         }
         let schema = try Schema(Book.self)
         let connection = try Connection(location: .memory)
-        try DefaultMigrator().migrate(existingTables: [:], schema: schema, using: connection)
+        try DefaultMigrator().migrate(to: schema, using: connection)
         try connection.transaction { executor in
             var inserter = ValueInserter(schema: schema, executor: executor)
             for book in books { try inserter.add(book, as: TypeDescriptor.for(Book.self)) }

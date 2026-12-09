@@ -224,7 +224,7 @@ struct StoreDeleteTests {
         let people = (1...10).map { SavePerson(id: "\($0)", name: "\($0)", nickname: nil) }
         let schema = try Schema(SavePerson.self)
         let connection = try Connection(location: .memory)
-        try DefaultMigrator().migrate(existingTables: [:], schema: schema, using: connection)
+        try DefaultMigrator().migrate(to: schema, using: connection)
         try connection.transaction { executor in
             var inserter = ValueInserter(schema: schema, executor: executor)
             for person in people { try inserter.add(person, as: TypeDescriptor.for(SavePerson.self)) }
