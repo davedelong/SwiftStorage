@@ -35,6 +35,9 @@ internal final class OpenFile: Sendable {
         self.id = id
     }
 
+    /// The notice that's posted when the file changes, which is the same in every process.
+    var noticeName: String { "SwiftStorage.\(id.device).\(id.number)" }
+
     deinit {
         _ = OpenFile.all.withLock { $0.remove(id) }
     }

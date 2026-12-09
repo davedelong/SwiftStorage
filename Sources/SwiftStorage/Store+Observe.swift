@@ -114,21 +114,21 @@ extension Store {
 
     /// The query's results, and a version of the store they're at least as new as.
     private nonisolated func results(of query: PreparedLiveQuery) async -> (Result<LiveRows, StoreError>, version: Int) {
-        let start = snapshots.start()
+        let version = changes.version
         do {
-            return (.success(try await rows(of: query, since: start)), start.version)
+            return (.success(try await rows(of: query, since: version)), version)
         } catch {
-            return (.failure(error), start.version)
+            return (.failure(error), version)
         }
     }
 
-    private nonisolated func rows(of query: PreparedLiveQuery, since start: LiveSnapshots.Start) async throws(StoreError) -> LiveRows {
+    private nonisolated func rows(of query: PreparedLiveQuery, since version: Int) async throws(StoreError) -> LiveRows {
         if snapshots.areSupported {
-            if let rows = try await rows(of: query, since: start, usingSnapshot: true) { return rows }
+            if let rows = try await rows(of: query, since: version, usingSnapshot: true) { return rows }
             await prepareToPin()
-            if let rows = try await rows(of: query, since: start, usingSnapshot: true) { return rows }
+            if let rows = try await rows(of: query, since: version, usingSnapshot: true) { return rows }
         }
-        return try await rows(of: query, since: start, usingSnapshot: false)!
+        return try await rows(of: query, since: version, usingSnapshot: false)!
     }
 
     private func prepareToPin() {
@@ -136,7 +136,7 @@ extension Store {
     }
 
     /// `nil` if it needs a snapshot and can't get one.
-    private nonisolated func rows(of query: PreparedLiveQuery, since start: LiveSnapshots.Start, usingSnapshot: Bool) async throws(StoreError) -> LiveRows? {
+    private nonisolated func rows(of query: PreparedLiveQuery, since version: Int, usingSnapshot: Bool) async throws(StoreError) -> LiveRows? {
         let (batchSize, delay) = liveOptions.withLock { ($0.batchSize, $0.oldResultsDelay) }
         let snapshots = snapshots
         return try await read { operations in
@@ -151,7 +151,7 @@ extension Store {
 
             guard let snapshot = try? snapshots.pin(executor) else { return nil }
             let source = LiveSource(snapshot)
-            snapshots.track(source, tables: query.tables, since: start)
+            snapshots.track(source, tables: query.tables, since: version)
             return LiveRows(query.type, schema: schema, ids: ids, batchSize: batchSize, source: source, delay: delay)
         }
     }

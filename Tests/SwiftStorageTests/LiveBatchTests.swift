@@ -23,6 +23,9 @@ extension Store {
 
     /// Copies as much of the write-ahead log into the database as possible, and returns how many pages couldn't be.
     fileprivate func checkpoint(_ mode: String = "PASSIVE") throws -> Int64 {
+        // some modes would wait for every snapshot to be let go of
+        _ = try rows("PRAGMA busy_timeout = 0")
+        defer { _ = try? rows("PRAGMA busy_timeout = 5000") }
         let row = try rows("PRAGMA wal_checkpoint(\(mode))")[0]
         guard case .integer(let total) = row[1], case .integer(let copied) = row[2] else { return -1 }
         return total - copied
@@ -255,6 +258,8 @@ struct LiveBatchTests {
         let people = store.observeAll(LivePerson.self)
         try await store.settle()
 
+        let old = people.values
+
         // another connection is just like another process
         let other = try Connection(location: .file(file))
         try other.execute("DELETE FROM Q_LivePerson WHERE id > 3")
@@ -263,8 +268,9 @@ struct LiveBatchTests {
         try await store.save(LiveOther(id: 2))
         _ = try await store.checkpoint()
 
-        #expect(people.values.isCurrent)
-        #expect(people.values.map(\.id) == Array(0 ..< 12))
+        // it can still load what it found, whatever happens to it
+        #expect(old.map(\.id) == Array(0 ..< 12))
+        try await until { people.values.map(\.id) == [0, 1, 2] }
     }
 
     // MARK: - Old results

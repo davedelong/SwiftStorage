@@ -48,6 +48,8 @@ public actor Store {
     internal let connection: Connection
     nonisolated internal let changes: ChangeLog
     nonisolated internal let snapshots: LiveSnapshots
+    /// Tells other processes about changes; nil if none of them can use the same database.
+    nonisolated internal let notice: ChangeNotice?
     
     internal struct LiveOptions {
         /// How many values a live query loads at a time.
@@ -93,7 +95,7 @@ public actor Store {
             self.connection = connection
             let changes = ChangeLog()
             self.changes = changes
-            let snapshots = try LiveSnapshots(location: location, changes: changes, connection: connection)
+            let snapshots = LiveSnapshots(location: location, changes: changes)
             self.snapshots = snapshots
             if case .file(let url) = location, try connection.query("PRAGMA journal_mode") == [[.text("wal")]] {
                 self.readers = ReaderPool(url)
@@ -104,14 +106,39 @@ public actor Store {
             let existingTables = try self.connection.tableDefinitions
             try migrator.migrate(existingTables: existingTables, schema: schema, using: connection)
             
-            connection.onCommit = { [unowned connection] tables in
+            if let file = connection.file {
+                connection.sharedChanges = try SharedChanges(tables: Set(tables.map(\.tableName)), executor: connection)
+                notice = ChangeNotice(file.noticeName)
+            } else {
+                notice = nil
+            }
+            connection.onCommit = { [unowned connection, notice] tables in
                 changes.record(tables)
-                snapshots.tablesChanged(tables, connection)
+                snapshots.tablesChanged(tables, dataVersion: connection.sharedChanges?.dataVersion, connection)
+                if let notice {
+                    notice.post()
+                    Store.findOtherChanges(connection, changes, snapshots)
+                }
             }
         } catch {
             throw .init(error)
         }
         
+        notice?.listen { [weak self] in
+            guard let self else { return }
+            Task { await self.findOtherChanges() }
+        }
+    }
+
+    /// Updates live queries if another process has changed what they're of.
+    internal func findOtherChanges() {
+        Store.findOtherChanges(connection, changes, snapshots)
+    }
+
+    private static func findOtherChanges(_ connection: Connection, _ changes: ChangeLog, _ snapshots: LiveSnapshots) {
+        guard let shared = connection.sharedChanges, let tables = try? shared.check(connection), tables.isEmpty == false else { return }
+        changes.record(tables)
+        snapshots.tablesChanged(tables, dataVersion: shared.dataVersion, connection)
     }
 
     internal var operations: StoreOperations { StoreOperations(schema: schema, executor: connection) }

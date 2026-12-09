@@ -15,44 +15,28 @@ internal final class LiveSnapshots: Sendable {
     private struct Tracked {
         weak let source: LiveSource?
         let tables: Set<Name<Table>>
-        let dataVersion: SQLiteValue?
     }
 
     private struct State {
         var tracked = Array<Tracked>()
         var reader: SnapshotReader?
-        /// What the store's own connection last said. Only another process can change this.
-        var dataVersion: SQLiteValue?
-    }
-
-    /// When some rows were about to be read.
-    struct Start {
-        /// The version of the store.
-        let version: Int
-        fileprivate let dataVersion: SQLiteValue?
     }
 
     private let location: Store.Location
     private let changes: ChangeLog
-    private let state: Mutex<State>
+    private let state = Mutex(State())
 
     var reader: SnapshotReader? { state.withLock { $0.reader } }
 
-    init(location: Store.Location, changes: ChangeLog, connection: Connection) throws(SQLiteError) {
+    init(location: Store.Location, changes: ChangeLog) {
         self.location = location
         self.changes = changes
-        self.state = Mutex(State(dataVersion: try connection.dataVersion))
     }
 
     /// Other connections can't open an in-memory database.
     var areSupported: Bool {
         if case .file = location { return true }
         return false
-    }
-
-    /// The store is about to be read.
-    func start() -> Start {
-        state.withLock { Start(version: changes.version, dataVersion: $0.dataVersion) }
     }
 
     /// Pins the version of the database that `executor` is reading, in a transaction.
@@ -77,33 +61,35 @@ internal final class LiveSnapshots: Sendable {
     /// Moves `source` to a newer snapshot after each commit, for as long as none changes any of `tables`.
     /// Otherwise the write-ahead log would keep growing.
     ///
-    /// - Parameter start: From before its first snapshot.
-    func track(_ source: LiveSource, tables: Set<Name<Table>>, since start: Start) {
+    /// - Parameter version: The version of the store, from before its first snapshot.
+    func track(_ source: LiveSource, tables: Set<Name<Table>>, since version: Int) {
         state.withLock { state in
             // it might be too late. Commits are recorded before `tablesChanged` is called, so one that isn't yet will still get there
-            guard changes.version(of: tables) <= start.version else { return }
-            state.tracked.append(Tracked(source: source, tables: tables, dataVersion: start.dataVersion))
+            guard changes.version(of: tables) <= version else { return }
+            state.tracked.append(Tracked(source: source, tables: tables))
         }
     }
 
-    /// Called after each commit has been recorded, with the connection that made it.
-    func tablesChanged(_ tables: Set<Name<Table>>, _ connection: Connection) {
+    /// Called after each commit has been recorded, with the store's connection.
+    ///
+    /// - Parameter dataVersion: The connection's data version when everything that other processes had changed was recorded.
+    func tablesChanged(_ tables: Set<Name<Table>>, dataVersion: SQLiteValue?, _ connection: Connection) {
         // anything that's tracked after this could be from a later version than the snapshot that's about to be taken
         let tracked = state.withLock { state in
             state.tracked.removeAll { $0.source == nil || $0.tables.isDisjoint(with: tables) == false }
             return state.tracked
         }
-        // failing is fine: they're all still at a version they can be loaded from
+        // failing is fine: they're all still at a version they can be loaded from.
+        // if another process has changed something since, then there will be another chance once it's known what
         guard tracked.isEmpty == false,
-              let (dataVersion, snapshot) = try? connection.transaction(deferred: true, { (try $0.dataVersion, try pin($0)) }),
-              let snapshot else { return }
+              let (current, snapshot) = try? connection.transaction(deferred: true, { executor in
+                  // the data version is only up to date once something's been read
+                  let snapshot = try executor.query("SELECT count(*) FROM sqlite_schema").isEmpty ? nil : try pin(executor)
+                  return (try executor.dataVersion, snapshot)
+              }),
+              let snapshot, current == dataVersion else { return }
 
-        // there's no telling what another process changed
-        for tracked in tracked where tracked.dataVersion == dataVersion { tracked.source?.move(to: snapshot) }
-        state.withLock { state in
-            state.dataVersion = dataVersion
-            state.tracked.removeAll { $0.dataVersion != dataVersion }
-        }
+        for tracked in tracked { tracked.source?.move(to: snapshot) }
     }
 }
 

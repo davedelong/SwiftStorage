@@ -22,6 +22,12 @@ protocol SQLExecutor {
     func register(_ tracer: @escaping StatementTracer) -> StatementTracerID
     /// Does nothing if the tracer is already unregistered.
     func unregister(_ id: StatementTracerID)
+    /// Called just before a transaction is committed.
+    func willCommit() throws(SQLiteError)
+}
+
+extension SQLExecutor {
+    func willCommit() throws(SQLiteError) { }
 }
 
 /// An open `sqlite3` database handle.
@@ -37,7 +43,10 @@ internal final class Connection: SQLExecutor {
     /// The file a store has open. It's released after `deinit` closes the handle.
     var file: OpenFile?
     
-    /// Called after each commit, with the tables it changed. It may use the connection.
+    /// What other processes change; nil if none of them can.
+    var sharedChanges: SharedChanges?
+    
+    /// Called after each commit, with the tables it changed, along with any that another process had. It may use the connection.
     var onCommit: ((Set<Name<Table>>) -> Void)?
     
     // the tables changed by the current transaction
@@ -68,6 +77,8 @@ internal final class Connection: SQLExecutor {
         self.maximumParameterCount = Int(sqlite3_limit(handle, SQLITE_LIMIT_VARIABLE_NUMBER, -1))
         self.handle = handle
         sqlite3_extended_result_codes(handle, 1)
+        // another process could be writing, and a checkpoint can briefly get in the way of opening a snapshot
+        sqlite3_busy_timeout(handle, 5000)
         
         for register in [FilterRegex.register(on:), FilterFunction.register(on:)] {
             let registered = register(handle)
@@ -75,8 +86,6 @@ internal final class Connection: SQLExecutor {
         }
         
         if readOnly {
-            // a checkpoint can briefly get in the way of opening a snapshot
-            sqlite3_busy_timeout(handle, 5000)
             // a connection can't open a snapshot until it's read something, which is when it finds out the file uses WAL
             try query("SELECT count(*) FROM sqlite_schema")
             return
@@ -142,8 +151,15 @@ internal final class Connection: SQLExecutor {
         }, context)
         sqlite3_rollback_hook(handle, { context in
             guard let context else { return }
-            Unmanaged<Connection>.fromOpaque(context).takeUnretainedValue().changedTables.removeAll()
+            let connection = Unmanaged<Connection>.fromOpaque(context).takeUnretainedValue()
+            connection.changedTables.removeAll()
+            connection.sharedChanges?.didRollBack()
         }, context)
+    }
+    
+    func willCommit() throws(SQLiteError) {
+        guard changedTables.isEmpty == false else { return }
+        try sharedChanges?.willCommit(changedTables, self)
     }
     
     private func reportChanges() {
@@ -151,7 +167,8 @@ internal final class Connection: SQLExecutor {
         guard changedTables.isEmpty == false, sqlite3_get_autocommit(handle) != 0 else { return }
         let tables = Set(changedTables.map { Name<Table>($0) })
         changedTables.removeAll()
-        onCommit?(tables)
+        let others = sharedChanges?.didCommit() ?? []
+        onCommit?(tables.union(others))
     }
     
 }
@@ -191,6 +208,7 @@ extension SQLExecutor {
         try execute(deferred ? "BEGIN DEFERRED TRANSACTION" : "BEGIN IMMEDIATE TRANSACTION")
         do {
             let result = try body(self)
+            try willCommit()
             try execute("COMMIT TRANSACTION")
             return result
         } catch {
@@ -255,12 +273,12 @@ extension SQLExecutor {
     }
 
     /// The `CREATE TABLE` text of each table in the database, keyed by lowercased table name.
-    /// SQLite's internal tables (like `sqlite_sequence`) are excluded.
+    /// SQLite's internal tables (like `sqlite_sequence`) are excluded, and so is the one that isn't for storing values.
     var tableDefinitions: Dictionary<Name<Table>, String> {
         get throws(SQLiteError) {
             var definitions = Dictionary<Name<Table>, String>()
             for row in try rows("SELECT name, sql FROM sqlite_schema WHERE type = 'table'") {
-                guard let name = row[0], let sql = row[1], name.hasPrefix("sqlite_") == false else { continue }
+                guard let name = row[0], let sql = row[1], name.hasPrefix("sqlite_") == false, name != SharedChanges.tableName else { continue }
                 definitions[Name(name)] = sql
             }
             return definitions
