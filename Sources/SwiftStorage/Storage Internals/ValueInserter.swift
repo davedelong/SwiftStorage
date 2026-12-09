@@ -133,7 +133,7 @@ internal struct ValueInserter {
             switch column {
                 case .primaryKey, .compositeKey:
                     continue
-                case .direct(let name, _, _):
+                case .direct(let name, _, _, _):
                     guard let field = fieldsByName[name.value] else { throw StoreError.typeNotPartOfSchema(type.rawType) }
                     columns.append(try primitive(try self.field(field, of: value)))
                 case .foreignKey:

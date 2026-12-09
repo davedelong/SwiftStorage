@@ -27,8 +27,11 @@ public struct Schema: Sendable {
         var types = Array<TypeDescriptor>()
         
         while unprocessed.isEmpty == false {
+            let next = unprocessed.removeFirst()
+            // an id refers to a value that has to be stored too
+            if let referenced = next.referencedType { unprocessed.append(referenced) }
             // resolve away optionality, so that `T` and `T?` are the same core type
-            let type = unprocessed.removeFirst().resolvedTypeDescriptor
+            let type = next.resolvedTypeDescriptor
             
             guard seen.insert(type.id).inserted == true else { continue }
             if type.isValid == false { throw .unsupportedType(type.rawType) }

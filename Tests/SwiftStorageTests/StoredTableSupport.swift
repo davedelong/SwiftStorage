@@ -72,7 +72,7 @@ extension StoredTable {
         columns.map { column in
             switch column {
                 case .primaryKey(let name, _, _): return name.value
-                case .direct(let name, _, _): return name.value
+                case .direct(let name, _, _, _): return name.value
                 case .foreignKey(let name, _, _): return name.value
                 case .compositeKey(let name, _): return name.value
             }

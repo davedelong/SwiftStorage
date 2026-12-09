@@ -159,7 +159,27 @@ private struct TableContents {
                 
             case .mismatchedTableConstraints(let existing, let expected):
                 // a relationship that's becoming optional, or that isn't anymore, does something else when its value is deleted
-                return Set(existing.map(\.withoutActions)) == Set(expected.map(\.withoutActions))
+                let old = Set(existing.map(\.withoutActions))
+                let new = Set(expected.map(\.withoutActions))
+                if old == new { return true }
+                // otherwise, it can only be ids that start or stop referring to what they identify
+                let values = Set(table.columns.compactMap { column -> Name<Column>? in
+                    if case .direct(let name, _, _, _) = column { return name }
+                    return nil
+                })
+                for constraint in old.symmetricDifference(new) {
+                    guard let column = constraint.referenceColumn, values.contains(column) else { return false }
+                }
+                // an id that starts to has to identify something that's stored
+                for constraint in new.subtracting(old) {
+                    guard let column = constraint.referenceColumn, let target = table.references.first(where: { $0.column == column })?.target,
+                          let targetTable = schema.directTable(for: target.id) else { return false }
+                    let missing = existingTables[targetTable.tableName] == nil
+                        ? "\(column.quoted) IS NOT NULL"
+                        : "\(column.quoted) NOT IN (SELECT \"id\" FROM \(targetTable.tableName.quoted))"
+                    if try exists(table.tableName, where: missing) { return false }
+                }
+                return true
                 
             case .unreadableDefinition, .cannotAlterPrimaryKey, .cannotAddRequiredRelationship, .mismatchedTableOptions:
                 return false
@@ -201,7 +221,7 @@ extension StoredTable {
     
     /// The type of the primitives in a column, if it isn't (part of) an id.
     fileprivate func primitiveType(of column: Name<SQLiteSyntax.Column>) -> (any PrimitiveType.Type)? {
-        for case .direct(column, _, _) in columns {
+        for case .direct(column, _, _, _) in columns {
             switch kind {
                 case .direct(let type):
                     return type.fields?.first { $0.name == column.value }?.type.primitiveSingleValueType
@@ -218,11 +238,18 @@ extension StoredTable {
 }
 
 extension TableConstraint {
-    /// Without what a foreign key does when what it refers to changes.
+    /// Without what a foreign key does when what it refers to changes, or when that's checked.
     fileprivate var withoutActions: TableConstraint {
         guard case .foreignKey(let columns, var foreignKey) = constraint else { return self }
         foreignKey.actions = []
+        foreignKey.deferrable = nil
         return TableConstraint(name: name, constraint: .foreignKey(columnNameList: columns, foreignKey: foreignKey))
+    }
+
+    /// The column, if this is a foreign key from a single column.
+    fileprivate var referenceColumn: Name<Column>? {
+        guard case .foreignKey(let columns, _) = constraint, columns.columnNames.count == 1 else { return nil }
+        return columns.columnNames.first
     }
 }
 

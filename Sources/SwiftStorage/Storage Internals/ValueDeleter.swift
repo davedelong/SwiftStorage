@@ -81,5 +81,21 @@ internal struct ValueDeleter {
                                               reason: "a stored \(ownerType.rawType) requires it as its \(fieldName)")
             }
         }
+
+        // a required id keeps referring to the value it identifies, until the transaction would commit
+        for table in schema.storedTables {
+            guard let ownerType = table.directTypeDescriptor else { continue }
+            for reference in table.references where reference.canBeOptional == false && deletedTypes.contains(reference.target.id) {
+                guard let targetTable = schema.directTable(for: reference.target.id) else { continue }
+                let dangling = try executor.query("""
+                    SELECT 1 FROM "\(table.tableName.value)"
+                    WHERE "\(reference.column.value)" NOT IN (SELECT "id" FROM "\(targetTable.tableName.value)")
+                    LIMIT 1
+                    """)
+                if dangling.isEmpty == false {
+                    throw StoreError.cannotDelete(reference.target.rawType, reason: "a stored \(ownerType.rawType) requires it as its \(reference.column.value)")
+                }
+            }
+        }
     }
 }

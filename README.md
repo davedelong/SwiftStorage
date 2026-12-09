@@ -290,6 +290,36 @@ let ada = try await store.fetch(Score.self) { $0.id.hasSuffix("/ada") }
 
 It's stored along with the other properties, and works the same way as a stored one. It's stored each time a value is saved, so if the way it's computed changes, values that were saved before keep their old ids until they're saved again. An update can't change the properties it's computed from in a way that changes it.
 
+## Ids That Refer to Stored Values
+
+With the package's `Tagged` trait, a field whose type is another type's [`Tagged`](https://github.com/pointfreeco/swift-tagged) id refers to the stored value with that id:
+
+```
+.package(url: "https://github.com/davedelong/orm.git", branch: "main", traits: ["Tagged"])
+```
+
+```swift
+struct Shop: Identifiable {
+    var id: Tagged<Shop, String>
+    var name: String
+}
+
+struct Order: Identifiable {
+    var id: Int
+    var shopID: Shop.ID
+    var giftShopID: Shop.ID?
+}
+
+let store = try Store(storing: Order.self)   // stores shops too
+try await store.save(Shop(id: "corner", name: "Corner Shop"))
+try await store.save(Order(id: 1, shopID: "corner"))
+let corner = try await store.fetch(Order.self) { $0.shopID == "corner" }
+```
+
+It's stored the way it would be without the trait, as the raw id, but with a foreign key to the shop. Fetching an order fetches only the id, not the shop. A shop has to be stored by the end of the save or transaction that stores an order referring to it, or the save throws. Deleting a shop that a required id refers to throws `StoreError.cannotDelete`; an optional id that refers to it becomes nil, and an array, set, or dictionary loses it.
+
+That's any `Tagged` whose tag is `Identifiable` with that `Tagged` as its `id` (stored or computed), and whose raw value is a primitive. Other `Tagged` values, and ids whose raw value is a struct, are stored as values, the same as without the trait. Changing a field from a plain id to a `Tagged` one is migrated as long as every stored id refers to a stored value.
+
 ## Migration
 
 When a store opens a file that was made for an older version of its types, it changes the tables to match, and keeps what's stored. These changes are automatic:

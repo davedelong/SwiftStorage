@@ -19,13 +19,14 @@ internal struct StoredTable: Identifiable {
         case primaryKey(name: Name<SQLiteSyntax.Column>, type: ColumnType, autoincrement: Bool)
         /// An id that's a struct. It's really several columns.
         case compositeKey(name: Name<SQLiteSyntax.Column>, type: TypeDescriptor)
-        case direct(name: Name<SQLiteSyntax.Column>, type: ColumnType, canBeOptional: Bool)
+        /// `references` is the type whose ids it holds, if it holds `Tagged` ids that refer to stored values.
+        case direct(name: Name<SQLiteSyntax.Column>, type: ColumnType, canBeOptional: Bool, references: TypeDescriptor? = nil)
         case foreignKey(name: Name<SQLiteSyntax.Column>, target: TypeDescriptor, canBeOptional: Bool)
         
         var name: Name<SQLiteSyntax.Column> {
             switch self {
                 case .primaryKey(let name, _, _): return name
-                case .direct(let name, _, _): return name
+                case .direct(let name, _, _, _): return name
                 case .foreignKey(let name, _, _): return name
                 case .compositeKey(let name, _): return name
             }
@@ -183,9 +184,13 @@ internal struct StoredTable: Identifiable {
                 case .primaryKey(let name, let type, let autoincrement):
                     create.addPrimaryKey(name, type: type.storageType, autoincrement: autoincrement)
                     create.recordType(type)
-                case .direct(let name, let type, let canBeOptional):
+                case .direct(let name, let type, let canBeOptional, let target):
                     create.addColumn(name, type: type.storageType, canBeNull: canBeOptional)
                     create.recordType(type)
+                    if let target {
+                        guard let table = schema.directTable(for: target.id) else { fatalError() }
+                        create.constraints.append(.reference(from: name, to: table, canBeOptional: canBeOptional, inBaseTable: directTypeDescriptor != nil))
+                    }
                 case .foreignKey(let name, let target, let canBeOptional):
                     guard let table = schema.directTable(for: target.id) else { fatalError() }
                     let onDelete: ForeignKey.Action = canBeOptional ? .setNull : .cascade
@@ -270,7 +275,8 @@ extension StoredTable {
                 if field.name == "id" {
                     columns.append(.primaryKey(name: Name(field.name), type: ColumnType(p), autoincrement: false))
                 } else {
-                    columns.append(.direct(name: Name(field.name), type: ColumnType(p), canBeOptional: field.type.isOptional))
+                    columns.append(.direct(name: Name(field.name), type: ColumnType(p), canBeOptional: field.type.isOptional,
+                                           references: field.type.referencedType))
                 }
             }
         }
@@ -324,7 +330,7 @@ extension StoredTable {
             if keyType.isOptional { throw .dictionaryKeyCannotBeOptional(type.rawType, field.name) }
             guard let primitiveType = keyType.primitiveSingleValueType else { throw .dictionaryKeyMustBePrimitive(type.rawType, field.name) }
             pk.append("key")
-            columns.append(.direct(name: "key", type: ColumnType(primitiveType), canBeOptional: false))
+            columns.append(.direct(name: "key", type: ColumnType(primitiveType), canBeOptional: false, references: keyType.referencedType))
         }
 
         if ordered {
@@ -335,7 +341,7 @@ extension StoredTable {
         // a to-one relationship has one row per owner; only collections need the value to tell rows apart
         if pk.count == 1 && field.type.isCollection { pk.append("value") }
         if let primitiveType = valueType.primitiveSingleValueType {
-            columns.append(.direct(name: "value", type: ColumnType(primitiveType), canBeOptional: false))
+            columns.append(.direct(name: "value", type: ColumnType(primitiveType), canBeOptional: false, references: valueType.referencedType))
         } else if valueType.isComposite {
             let isOptional = valueType.isOptional
             let target = valueType.resolvedTypeDescriptor
@@ -365,5 +371,29 @@ extension CreateTableStatement {
         guard constraints.isEmpty == false else { return }
         column.constraints += constraints
         columns[columns.index(before: columns.endIndex)] = column
+    }
+}
+
+extension TableConstraint {
+    /// A foreign key from a column of `Tagged` ids to the values they refer to.
+    ///
+    /// It's checked when the transaction commits, so the value can be saved after what refers to it.
+    /// A collection loses an id whose value is deleted. So does an optional field of a value, but a required one keeps it,
+    /// for the deleter to find and refuse.
+    fileprivate static func reference(from column: Name<SQLiteSyntax.Column>, to table: StoredTable, canBeOptional: Bool, inBaseTable: Bool) -> Self {
+        let onDelete: ForeignKey.Action = inBaseTable ? (canBeOptional ? .setNull : .noAction) : .cascade
+        let reference = ForeignKey(foreignTable: table.tableName, columns: ColumnNameList(columnNames: List(table.sqlNames("id"))),
+                                   actions: [.on(on: .delete, action: onDelete)], deferrable: Deferrable(initially: .deferred))
+        return TableConstraint(constraint: .foreignKey(columnNameList: ColumnNameList(columnNames: List([column])), foreignKey: reference))
+    }
+}
+
+extension StoredTable {
+    /// The columns that hold ids of stored values, and the types of those values.
+    var references: Array<(column: Name<SQLiteSyntax.Column>, target: TypeDescriptor, canBeOptional: Bool)> {
+        columns.compactMap { column in
+            guard case .direct(let name, _, let canBeOptional, let target?) = column else { return nil }
+            return (name, target, canBeOptional)
+        }
     }
 }

@@ -404,6 +404,41 @@ enum ReadmeComputedIdentity {
     }
 }
 
+// MARK: - Ids That Refer to Stored Values
+
+#if Tagged
+import Tagged
+
+enum ReadmeTaggedIDs {
+
+    struct Shop: Identifiable {
+        var id: Tagged<Shop, String>
+        var name: String
+    }
+
+    struct Order: Identifiable {
+        var id: Int
+        var shopID: Shop.ID
+        var giftShopID: Shop.ID?
+    }
+
+    @Suite(.temporaryFolder)
+    struct Examples {
+        @Test
+        func ordersReferToShops() async throws {
+            try await withDefaultLocation { _ in
+                let store = try Store(storing: Order.self)   // stores shops too
+                try await store.save(Shop(id: "corner", name: "Corner Shop"))
+                try await store.save(Order(id: 1, shopID: "corner"))
+                let corner = try await store.fetch(Order.self) { $0.shopID == "corner" }
+                #expect(corner.map(\.id) == [1])
+                await #expect(throws: StoreError.self) { try await store.save(Order(id: 2, shopID: "elsewhere")) }
+            }
+        }
+    }
+}
+#endif
+
 // MARK: - Keeping up with the README
 
 @Test

@@ -25,6 +25,9 @@ let package = Package(
             .product(name: "SQLiteSyntax", package: "SQLiteSyntax"),
             .product(name: "Tagged", package: "swift-tagged", condition: .when(traits: ["Tagged"])),
         ]),
-        .testTarget(name: "SwiftStorageTests", dependencies: ["SwiftStorage"]),
+        .testTarget(name: "SwiftStorageTests", dependencies: [
+            "SwiftStorage",
+            .product(name: "Tagged", package: "swift-tagged", condition: .when(traits: ["Tagged"])),
+        ]),
     ]
 )
