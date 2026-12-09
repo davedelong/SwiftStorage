@@ -185,12 +185,10 @@ struct FetchByIDTests {
     }
 
     @Test
-    func idsThatAreNotStored() async throws {
+    func idsThatAreComputed() async throws {
         let store = try Store(storing: DeleteComputedID.self, location: .memory)
-        try await store.save(DeleteComputedID(name: "1"))
-        await #expect { try await store.fetch(DeleteComputedID.self, id: "1") } throws: { error in
-            if case .unknownKeyPath(let type, _)? = error as? StoreError { return isEqual(type, DeleteComputedID.self) }
-            return false
-        }
+        try await store.save(DeleteComputedID(name: "1"), DeleteComputedID(name: "2"))
+        #expect(try await store.fetch(DeleteComputedID.self, id: "1")?.name == "1")
+        #expect(try await store.fetch(DeleteComputedID.self, ids: ["2", "3", "1"]).map(\.name) == ["2", "1"])
     }
 }

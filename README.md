@@ -238,7 +238,7 @@ Only destroy a database that no other process is using. They can't be stopped, a
 
 ## Identity
 
-A type that is `Identifiable` with a *stored* `id` property is uniquely referenced by that id in the database:
+A type that is `Identifiable` is uniquely referenced by its id in the database:
 
 - Saving a value whose id is already stored updates and replaces the existing saved value
 - Identified values are *uniqued*
@@ -260,6 +260,22 @@ let front = try await store.fetch(Seat.self) { $0.id.section == "A" && $0.id.num
 ```
 
 Such an id can hold other structs like it, but not optionals, collections, or anything that's `Identifiable` itself. Values can be sorted by the id's properties, but not by the id as a whole.
+
+An `id` can also be computed from other properties:
+
+```swift
+struct Score: Identifiable {
+    var game: String
+    var player: String
+    var points: Int
+    var id: String { "\(game)/\(player)" }
+}
+
+let score = try await store.fetch(Score.self, id: "chess/ada")
+let ada = try await store.fetch(Score.self) { $0.id.hasSuffix("/ada") }
+```
+
+It's stored along with the other properties, and works the same way as a stored one. It's stored each time a value is saved, so if the way it's computed changes, values that were saved before keep their old ids until they're saved again. An update can't change the properties it's computed from in a way that changes it.
 
 ## Migration
 

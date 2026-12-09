@@ -122,7 +122,7 @@ internal struct StoreOperations {
         let type = TypeDescriptor.for(T.self)
         let ids = try ids(fetch)
         guard type.isIdentifiable else {
-            throw StoreError.cannotUpdate(T.self, reason: "its id isn't stored, so its row can't be found")
+            throw StoreError.cannotUpdate(T.self, reason: "it isn't Identifiable, so its row can't be found")
         }
         // a value that's held by several others could be changed through any of them, so those have to see each other's changes
         let batchSize = schema.holdsIdentifiableValues(type) ? 1 : 500
@@ -177,7 +177,6 @@ extension Schema {
     internal func storedIDs<T: Identifiable>(_ ids: some Sequence<T.ID>, of type: T.Type) throws(StoreError) -> Array<SQLiteValue> {
         let descriptor = TypeDescriptor.for(type)
         guard directTable(for: descriptor.id) != nil else { throw .typeNotPartOfSchema(type) }
-        // a computed id isn't stored, so it's no more use here than it is in a filter
         guard descriptor.isIdentifiable else { throw .unknownKeyPath(type, \T.id) }
 
         var stored = Array<SQLiteValue>()

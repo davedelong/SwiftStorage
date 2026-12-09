@@ -132,10 +132,18 @@ internal struct TypeDescriptor: Identifiable, Equatable, Hashable, Sendable {
         return nil
     }
     
+    /// The field that identifies values of the type, if it's `Identifiable`. It's not one of `fields` if it's computed.
     var idField: Field? {
-        guard resolvedType is any Identifiable.Type else { return nil }
+        guard let identifiable = resolvedType as? any Identifiable.Type else { return nil }
         guard case .composite(let fields) = kind else { return nil }
-        return fields.first(where: { $0.name == "id" })
+        if let stored = fields.first(where: { $0.name == "id" }) { return stored }
+        return Field(name: "id", keyPath: identifiable.identifierKeyPath)
+    }
+
+    /// The id, if it's computed rather than stored. It's still saved, but values are built without it.
+    var computedIDField: Field? {
+        guard let idField, fields?.contains(idField) == false else { return nil }
+        return idField
     }
     
     private init(type: any Any.Type) {
@@ -176,3 +184,7 @@ internal struct TypeDescriptor: Identifiable, Equatable, Hashable, Sendable {
 }
 
 extension AnyKeyPath: @retroactive @unchecked Sendable { }
+
+extension Identifiable {
+    static var identifierKeyPath: AnyKeyPath { \Self.id }
+}

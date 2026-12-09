@@ -201,7 +201,7 @@ struct UpdateTests {
     }
 
     @Test
-    func idsThatAreNotStored() async throws {
+    func computedIDsCantChange() async throws {
         let store = try Store(storing: UpdateComputedID.self, location: .memory)
         try await store.save(UpdateComputedID(name: "a"))
         await #expect { try await store.update(UpdateComputedID.self, where: { $0.name == "a" }) { $0.name = "b" } } throws: { error in

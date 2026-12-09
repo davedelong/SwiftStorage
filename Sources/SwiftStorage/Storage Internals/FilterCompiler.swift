@@ -1028,6 +1028,12 @@ internal struct FilterCompiler {
         guard let fields = type.fields else { return nil }
         if let match = fields.first(where: { $0.keyPath == keyPath }) { return match }
 
+        // a key path to a computed property can't be told apart from another by anything but how it's described
+        if let id = type.computedIDField, id.keyPath == keyPath ||
+            (isEqual(keyPath.erasedRootType, type.rawType) && keyPath.debugDescription == id.keyPath.debugDescription) {
+            return id
+        }
+
         // a key path written in source and one built by reflection may differ in form but name the same storage
         guard let offset = storedOffset(of: keyPath) else { return nil }
         return fields.first { field in

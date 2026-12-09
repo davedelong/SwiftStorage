@@ -237,7 +237,9 @@ extension StoredTable {
             columns.append(.primaryKey(name: "id", type: .integer, autoincrement: true))
         }
         
-        for field in type.fields ?? [] {
+        // a computed id has a column too, even though it's not a stored property
+        for field in (type.fields ?? []) + [type.computedIDField].compactMap({ $0 }) {
+            if field == type.computedIDField, field.type.isValid == false { throw .invalidIdentifierType(field.type.rawType) }
             guard field.type.isValid else { throw .unsupportedType(field.type.rawType) }
             guard field.type.isCollection == false || field == type.idField else { continue }
             

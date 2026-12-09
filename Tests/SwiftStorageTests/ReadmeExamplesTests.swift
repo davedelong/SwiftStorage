@@ -93,7 +93,7 @@ enum ReadmeExamples {
     }
 
     struct BookList: View {
-        @State private var books: ObservedQuery<Book>
+        @State var books: ObservedQuery<Book>
 
         init(store: Store) {
             _books = State(initialValue: store.observeAll(Book.self) { $0.title.ascending() })
@@ -358,6 +358,30 @@ enum ReadmeIdentity {
             let front = try await store.fetch(Seat.self) { $0.id.section == "A" && $0.id.number < 10 }
             #expect(seat?.price == 10)
             #expect(front.map(\.price) == [20])
+        }
+    }
+}
+
+enum ReadmeComputedIdentity {
+
+    struct Score: Identifiable {
+        var game: String
+        var player: String
+        var points: Int
+        var id: String { "\(game)/\(player)" }
+    }
+
+    @Suite
+    struct Tests {
+        @Test
+        func computedIdentity() async throws {
+            let store = try Store(storing: Score.self, location: .memory)
+            try await store.save(Score(game: "chess", player: "ada", points: 3), Score(game: "go", player: "ada", points: 1),
+                                 Score(game: "go", player: "bob", points: 2))
+            let score = try await store.fetch(Score.self, id: "chess/ada")
+            let ada = try await store.fetch(Score.self) { $0.id.hasSuffix("/ada") }
+            #expect(score?.points == 3)
+            #expect(ada.map(\.game) == ["chess", "go"])
         }
     }
 }

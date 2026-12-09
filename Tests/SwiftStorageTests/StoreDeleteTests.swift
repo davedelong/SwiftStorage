@@ -9,7 +9,7 @@ import Foundation
 import Testing
 @testable import SwiftStorage
 
-/// Identifiable, but through a computed `id`, so its rows are keyed by a generated id instead.
+/// Identifiable through a computed `id`.
 struct DeleteComputedID: Identifiable {
     let name: String
     var id: String { name }
@@ -203,18 +203,12 @@ struct StoreDeleteTests {
     }
 
     @Test
-    func computedIDsCantBeDeleted() async throws {
+    func computedIDs() async throws {
         let value = DeleteComputedID(name: "n")
         let store = try Store(schema: try Schema(DeleteComputedID.self), location: .memory)
-        try await store.save(value)
-
-        await #expect {
-            try await store.delete(value)
-        } throws: { error in
-            guard case .cannotDelete(let type, _) = error as? StoreError else { return false }
-            return type == DeleteComputedID.self
-        }
-        #expect(try await store.rows("SELECT COUNT(*) FROM Q_DeleteComputedID") == [[.integer(1)]])
+        try await store.save(value, DeleteComputedID(name: "m"))
+        try await store.delete(value)
+        #expect(try await store.rows("SELECT id FROM Q_DeleteComputedID") == [[.text("m")]])
     }
 
     // MARK: - Batching
