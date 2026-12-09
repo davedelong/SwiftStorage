@@ -37,7 +37,7 @@ Types that a stored type refers to (`Person` above) are stored too.
 
 ### Defining Types
 
-Types are plain structs. There's nothing to subclass, conform to, or annotate.
+Define your schema as simple Swift structs and RawRepresentable enums:
 
 ```swift
 struct Author: Identifiable {
@@ -67,15 +67,14 @@ struct Book: Identifiable {
 }
 ```
 
-A store can hold:
+SwiftStorage supports:
+- Pprimitive types (`Bool`, integers, `Float`, `Double`, `Decimal`, `Date`, `String`, `Character`, `UUID`, `URL`, `Data`)
+- RawRepresentable types backed by a primitive
+- `Array`, `Set`, and `Dictionary` values (with primitive keys)
+- Structs made of any of these
+- Optionals of primitives or structs (but not collections)
 
-- **Primitives**: `Bool`, integers, `Float`, `Double`, `Decimal`, `Date`, `String`, `Character`, `UUID`, `URL`, `Data`
-- **RawRepresentable** types backed by a primitive, like `Format`
-- **Structs** made of any of these, like `Review`, including ones that refer to themselves
-- **Collections**: `Array`, `Set`, and `Dictionary` (with primitive keys). Collections can't be optional, nested, or hold optionals.
-- **Optionals** of primitives or structs
-
-A type that's `Identifiable`, like `Author`, is stored once and shared by every value that refers to it; see [Identity](#identity). Other structs, like `Review`, belong to the value that holds them.
+It a struct conforms to `Identifiable`, it is stored once and shared by every value that refers to it.
 
 ### Opening a Store
 
@@ -91,24 +90,6 @@ By default, a store's database is in the user's Application Support folder, at `
 let store = try Store(storing: Book.self, location: .file(url))
 let temporary = try Store(storing: Book.self, location: .memory)
 ```
-
-#### File Protection
-
-To choose when the database can be used on a device that's locked with a passcode:
-
-```swift
-let store = try Store(storing: Book.self, location: .default(protection: .complete))
-let other = try Store(storing: Book.self, location: .file(url, protection: .completeUnlessOpen))
-```
-
-- `.complete`: only while the device is unlocked
-- `.completeUnlessOpen`: while it's unlocked, or for as long as the store has been open since it was
-- `.completeUntilFirstUserAuthentication`: any time after it's first unlocked, which is normally the system's default
-- `.unprotected`: always
-
-This applies to all of the database's files. If they already exist, they're changed when the store is opened. Without a `protection`, they're left as they are.
-
-When the files can't be used, the store throws `StoreError.fileProtected`. With `.complete`, that's whenever the device is locked, so background tasks, widgets and other extensions, and observed queries won't work then. Don't use it for a store that they need.
 
 ### Saving
 
@@ -195,7 +176,7 @@ It's `@Observable`, so SwiftUI updates a view that uses it:
 
 ```swift
 struct BookList: View {
-    @State private var books: ObservedQuery<Book>
+    @State var books: ObservedQuery<Book>
 
     init(store: Store) {
         _books = State(initialValue: store.observeAll(Book.self) { $0.title.ascending() })
