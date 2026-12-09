@@ -316,8 +316,8 @@ enum ReadmeExamples {
             final class Lines: Sendable { let lines = Mutex(Array<String>()) }
             let printed = Lines()
             @Sendable func print(_ items: Any...) { printed.lines.withLock { $0.append(items.map { "\($0)" }.joined(separator: " ")) } }
-            let tracer = store.register { sql in print(sql) }
-            let profiler = store.register { sql, duration in print(duration, sql) }
+            let tracer = store.trace { sql in print(sql) }
+            let profiler = store.profile { sql, duration in print(duration, sql) }
             try await store.save(books[0])
             store.unregister(tracer)
             store.unregister(profiler)

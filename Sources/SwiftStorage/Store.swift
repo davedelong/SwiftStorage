@@ -221,9 +221,13 @@ public actor Store {
 
     /// Calls `tracer` with the SQL of every statement the store runs as it starts, until it's unregistered.
     ///
+    /// ```swift
+    /// let tracer = store.trace { sql in print(sql) }
+    /// ```
+    ///
     /// The SQL has its parameters left as `?`. Statements that read can run at the same time, so `tracer` can be called on
     /// several threads at once, and it mustn't use the store.
-    nonisolated public func register(_ tracer: @escaping @Sendable (String) -> Void) -> StatementTracerID {
+    nonisolated public func trace(_ tracer: @escaping @Sendable (String) -> Void) -> StatementTracerID {
         hooks.register(tracer: tracer)
     }
 
@@ -232,9 +236,9 @@ public actor Store {
     /// The SQL is as it is for a tracer, and `profiler` is called the same way.
     ///
     /// ```swift
-    /// let profiler = store.register { sql, duration in print(duration, sql) }
+    /// let profiler = store.profile { sql, duration in print(duration, sql) }
     /// ```
-    nonisolated public func register(profiler: @escaping @Sendable (String, Duration) -> Void) -> StatementProfilerID {
+    nonisolated public func profile(_ profiler: @escaping @Sendable (String, Duration) -> Void) -> StatementProfilerID {
         hooks.register(profiler: profiler)
     }
 

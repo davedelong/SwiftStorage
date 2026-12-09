@@ -121,7 +121,7 @@ struct StoreProfilerTests {
     func savingFetchingAndTransactions() async throws {
         let store = try open()
         let recorder = Recorder()
-        let id = store.register(profiler: { sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
+        let id = store.profile({ sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
 
         try await store.save(ProfiledThing(id: 1, name: "one", tags: ["a"]))
         #expect(recorder.sql.contains { $0.hasPrefix("INSERT") && $0.contains("Q_ProfiledThing") })
@@ -160,10 +160,10 @@ struct StoreProfilerTests {
             try await group.waitForAll()
         }
         let recorder = Recorder()
-        let id = store.register(profiler: { sql, _ in
+        let id = store.profile({ sql, _ in
             recorder.profiles.withLock { $0.append((sql, .zero)) }
         })
-        let tracer = store.register { sql in recorder.traces.withLock { $0.append(sql) } }
+        let tracer = store.trace { sql in recorder.traces.withLock { $0.append(sql) } }
         try await withThrowingTaskGroup { group in
             for _ in 0 ..< 20 { group.addTask { _ = try await store.count(of: ProfiledThing.self) } }
             try await group.waitForAll()
@@ -182,18 +182,35 @@ struct StoreProfilerTests {
         let store = try open()
         try await store.save(ProfiledThing(id: 1, name: "one"))
         let recorder = Recorder()
-        let id = store.register(profiler: { sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
+        let id = store.profile({ sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
         let query = store.observeAll(ProfiledThing.self)
         try await until { query.values.count == 1 }
         #expect(recorder.sql.contains { $0.contains("Q_ProfiledThing") })
         store.unregister(id)
     }
 
+    /// Closures with anonymous arguments go where their names say.
+    @Test
+    func tracingAndProfilingAreDistinct() async throws {
+        let store = try Store(storing: ProfiledThing.self, location: .memory)
+        let recorder = Recorder()
+        @Sendable func record(_ sql: String) { recorder.traces.withLock { $0.append(sql) } }
+        @Sendable func record(_ sql: String, _ duration: Duration) { recorder.profiles.withLock { $0.append((sql, duration)) } }
+        let ignored = store.trace { _ in }
+        let tracer = store.trace { record($0) }
+        let profiler = store.profile { record($0, $1) }
+        try await store.save(ProfiledThing(id: 1, name: "one"))
+        let traces = recorder.traces.withLock { $0 }
+        #expect(traces.isEmpty == false)
+        #expect(recorder.sql == traces.filter { $0.hasPrefix("--") == false })
+        for id in [ignored, tracer, profiler] { store.unregister(id) }
+    }
+
     @Test
     func inMemory() async throws {
         let store = try Store(storing: ProfiledThing.self, location: .memory)
         let recorder = Recorder()
-        let id = store.register(profiler: { sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
+        let id = store.profile({ sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
         try await store.save(ProfiledThing(id: 1, name: "one"))
         _ = try await store.fetchAll(ProfiledThing.self)
         #expect(recorder.sql.contains { $0.hasPrefix("INSERT") })
@@ -206,13 +223,13 @@ struct StoreProfilerTests {
     func notAfterItsDestroyed() async throws {
         let store = try open()
         let recorder = Recorder()
-        _ = store.register(profiler: { sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
+        _ = store.profile({ sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
         try await store.save(ProfiledThing(id: 1, name: "one"))
         try await store.destroy()
         recorder.clear()
         _ = try? await store.fetchAll(ProfiledThing.self)
         _ = try? await store.save(ProfiledThing(id: 2, name: "two"))
-        _ = store.register(profiler: { sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
+        _ = store.profile({ sql, duration in recorder.profiles.withLock { $0.append((sql, duration)) } })
         _ = try? await store.fetchAll(ProfiledThing.self)
         #expect(recorder.sql.isEmpty)
     }

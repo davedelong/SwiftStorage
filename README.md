@@ -241,8 +241,8 @@ Only destroy a database that no other process is using. They can't be stopped, a
 To see the SQL a store runs, or how long it takes:
 
 ```swift
-let tracer = store.register { sql in print(sql) }
-let profiler = store.register { sql, duration in print(duration, sql) }
+let tracer = store.trace { sql in print(sql) }
+let profiler = store.profile { sql, duration in print(duration, sql) }
 store.unregister(tracer)
 store.unregister(profiler)
 ```

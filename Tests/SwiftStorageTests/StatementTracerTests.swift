@@ -76,7 +76,7 @@ struct StatementTracerTests {
         let store = try await Fix.store()
         let recorder = Recorder()
 
-        let id = store.register { sql in recorder.statements.withLock { $0.append(sql) } }
+        let id = store.trace { sql in recorder.statements.withLock { $0.append(sql) } }
         _ = try await store.fetch(FixPerson.self) { $0.age > 30 }
         store.unregister(id)
         let statements = recorder.statements.withLock { $0 }

@@ -209,7 +209,7 @@ struct LiveQueryTests {
         try await store.settle()
 
         let runs = Mutex(0)
-        let tracer = store.register { sql in
+        let tracer = store.trace { sql in
             if sql.hasPrefix("BEGIN DEFERRED") { runs.withLock { $0 += 1 } }
         }
         // keeps the main actor busy until everything's saved

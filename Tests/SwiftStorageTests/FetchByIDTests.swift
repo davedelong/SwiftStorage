@@ -158,7 +158,7 @@ struct FetchByIDTests {
     func rowsAreFoundByPrimaryKey() async throws {
         let store = try await store()
         let statements = Mutex(Array<String>())
-        let tracer = store.register { sql in statements.withLock { $0.append(sql) } }
+        let tracer = store.trace { sql in statements.withLock { $0.append(sql) } }
         _ = try await store.fetch(SavePerson.self, id: "ada")
         store.unregister(tracer)
 

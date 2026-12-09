@@ -107,7 +107,7 @@ struct FetchedValuesTests {
     /// How many pages `body` loads.
     private func pages(of store: Store, _ body: () async throws -> Void) async throws -> Int {
         let count = Mutex(0)
-        let tracer = store.register { sql in
+        let tracer = store.trace { sql in
             if sql.hasPrefix("BEGIN") { count.withLock { $0 += 1 } }
         }
         try await body()
