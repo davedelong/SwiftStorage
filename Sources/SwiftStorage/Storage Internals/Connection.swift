@@ -69,17 +69,17 @@ internal final class Connection: SQLExecutor {
         self.handle = handle
         sqlite3_extended_result_codes(handle, 1)
         
+        for register in [FilterRegex.register(on:), FilterFunction.register(on:)] {
+            let registered = register(handle)
+            guard registered == SQLITE_OK else { throw SQLiteError(code: registered, message: nil, handle: handle) }
+        }
+        
         if readOnly {
             // a checkpoint can briefly get in the way of opening a snapshot
             sqlite3_busy_timeout(handle, 5000)
             // a connection can't open a snapshot until it's read something, which is when it finds out the file uses WAL
             try query("SELECT count(*) FROM sqlite_schema")
             return
-        }
-        
-        for register in [FilterRegex.register(on:), FilterFunction.register(on:)] {
-            let registered = register(handle)
-            guard registered == SQLITE_OK else { throw SQLiteError(code: registered, message: nil, handle: handle) }
         }
         
         // foreign key enforcement is off by default, per connection

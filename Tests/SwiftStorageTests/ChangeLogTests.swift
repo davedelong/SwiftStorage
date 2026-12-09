@@ -284,9 +284,9 @@ struct ChangeLogTests {
         try await store.save(book)
         let filter = Filter<ChangeBook> { $0.author.name == "name" }
         let changes = try await store.changes { store in
-            let all = try store.fetchAll(ChangeBook.self)
-            let matching = try store.fetch(matching: filter)
-            let count = try store.count(matching: filter)
+            let all = try store.operations.fetchAll(ChangeBook.self)
+            let matching = try store.operations.fetch(Fetch(matching: filter))
+            let count = try store.operations.count(filter)
             let tables = try store.tablesRead(filter)
             #expect(all.count == 1 && matching.count == 1 && count == 1 && tables.isEmpty == false)
         }

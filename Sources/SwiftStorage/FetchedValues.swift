@@ -119,10 +119,8 @@ extension Store {
         FetchedValues(store: self, fetch: fetch)
     }
 
-    fileprivate func page<T>(of fetch: Fetch<T>, after position: FetchPosition?, count: Int) throws(StoreError) -> sending FetchPage<T> {
-        // see fetchAll: freshly built values share nothing with the store
-        nonisolated(unsafe) let page = try read { try $0.page(of: fetch, after: position, count: count) }
-        return page
+    nonisolated fileprivate func page<T>(of fetch: Fetch<T>, after position: FetchPosition?, count: Int) async throws(StoreError) -> sending FetchPage<T> {
+        try await read { try $0.page(of: fetch, after: position, count: count) }
     }
 
 }

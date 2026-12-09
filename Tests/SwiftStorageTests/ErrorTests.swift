@@ -90,7 +90,7 @@ struct ErrorTests {
     func readingWithoutATable() async throws {
         try await withoutTable { _ = try await $0.fetchAll(FilterPet.self) }
         // without await, it's a different overload
-        func fetchAll(_ store: isolated Store) throws { _ = try store.fetchAll(FilterPet.self) as Array<FilterPet> }
+        func fetchAll(_ store: isolated Store) async throws { _ = try await store.fetchAll(FilterPet.self) as Array<FilterPet> }
         try await withoutTable { try await fetchAll($0) }
         try await withoutTable { _ = try await $0.fetch(FilterPet.self) { $0.name == "Rex" } }
         try await withoutTable { _ = try await $0.count(of: FilterPet.self) }

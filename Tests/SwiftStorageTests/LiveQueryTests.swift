@@ -793,8 +793,8 @@ struct LiveQueryTests {
     func waitingForAChangeThatAlreadyHappened() async throws {
         let store = try await store()
         // returns right away
-        await store.waitForChange(to: ["Q_LivePerson"], after: 0)
-        await Task { await store.waitForChange(to: ["Q_LiveOther"], after: 0) }.cancelAndWait()
+        await store.changes.waitForChange(to: ["Q_LivePerson"], after: 0)
+        await Task { await store.changes.waitForChange(to: ["Q_LiveOther"], after: 0) }.cancelAndWait()
         #expect(await store.waiterCount == 0)
     }
 }

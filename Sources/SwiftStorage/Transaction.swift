@@ -17,8 +17,8 @@ extension Store {
     /// }
     /// ```
     ///
-    /// Nothing else can use the store in the meantime. Fetching from the transaction finds what it has saved so far,
-    /// and observed queries only find out about all of it at the end.
+    /// Nothing else can change the store in the meantime. Fetching from the transaction finds what it has saved so far;
+    /// anything else that's fetching, such as observed queries, only finds out about it at the end.
     ///
     /// Catching an error from one of the transaction's methods undoes only what that method did, and the transaction continues.
     /// An error that `body` throws is thrown as a `StoreError`: if it isn't one already, it's in `StoreError.unknown`.

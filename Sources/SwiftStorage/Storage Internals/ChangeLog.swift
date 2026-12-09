@@ -8,49 +8,81 @@
 import Foundation
 import SQLite3
 import SQLiteSyntax
+import Synchronization
 
 /// When each of a store's tables last changed.
-internal final class ChangeLog {
-
-    /// The number of commits that have changed something.
-    private(set) var version = 0
-
-    private var versions = Dictionary<Name<Table>, Int>()
+internal final class ChangeLog: Sendable {
 
     private struct Waiter {
         let tables: Set<Name<Table>>
         let continuation: CheckedContinuation<Void, Never>
     }
-    private var waiters = Dictionary<UUID, Waiter>()
+
+    private struct State {
+        var version = 0
+        var versions = Dictionary<Name<Table>, Int>()
+        var waiters = Dictionary<UUID, Waiter>()
+
+        func version(of tables: Set<Name<Table>>) -> Int {
+            tables.reduce(0) { max($0, versions[$1] ?? 0) }
+        }
+    }
+
+    private let state = Mutex(State())
+
+    /// The number of commits that have changed something.
+    var version: Int { state.withLock { $0.version } }
 
     /// How many tasks are waiting for a change.
-    var waiterCount: Int { waiters.count }
+    var waiterCount: Int { state.withLock { $0.waiters.count } }
 
     /// Records a commit that changed `tables`.
     func record(_ tables: Set<Name<Table>>) {
-        version += 1
-        for table in tables { versions[table] = version }
-        for (id, waiter) in waiters where waiter.tables.isDisjoint(with: tables) == false { stopWaiting(id) }
+        let continuations = state.withLock { state in
+            state.version += 1
+            for table in tables { state.versions[table] = state.version }
+            let affected = state.waiters.filter { $0.value.tables.isDisjoint(with: tables) == false }
+            for id in affected.keys { state.waiters[id] = nil }
+            return affected.values.map(\.continuation)
+        }
+        for continuation in continuations { continuation.resume() }
     }
 
-    /// Resumes `continuation` after the next commit that changes any of `tables`, or when told to stop waiting.
-    func wait(_ id: UUID, for tables: Set<Name<Table>>, _ continuation: CheckedContinuation<Void, Never>) {
-        waiters[id] = Waiter(tables: tables, continuation: continuation)
+    /// Returns once there's been a commit after `version` that changed any of `tables`, or the task is cancelled.
+    func waitForChange(to tables: Set<Name<Table>>, after version: Int) async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let isWaiting = state.withLock { state in
+                    guard state.version(of: tables) <= version else { return false }
+                    state.waiters[id] = Waiter(tables: tables, continuation: continuation)
+                    return true
+                }
+                if isWaiting == false {
+                    continuation.resume()
+                } else if Task.isCancelled {
+                    // it might have been cancelled before there was anything to stop
+                    stopWaiting(id)
+                }
+            }
+        } onCancel: {
+            stopWaiting(id)
+        }
     }
 
     /// Does nothing if it's already stopped.
-    func stopWaiting(_ id: UUID) {
-        waiters.removeValue(forKey: id)?.continuation.resume()
+    private func stopWaiting(_ id: UUID) {
+        state.withLock { $0.waiters.removeValue(forKey: id) }?.continuation.resume()
     }
 
     /// The version of the last commit that changed any of `tables`; 0 if none has.
     func version(of tables: Set<Name<Table>>) -> Int {
-        tables.reduce(0) { max($0, versions[$1] ?? 0) }
+        state.withLock { $0.version(of: tables) }
     }
 
     /// The tables changed by commits after `version`.
     func tables(changedSince version: Int) -> Set<Name<Table>> {
-        Set(versions.filter { $0.value > version }.keys)
+        state.withLock { Set($0.versions.filter { $0.value > version }.keys) }
     }
 }
 

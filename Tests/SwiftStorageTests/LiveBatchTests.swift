@@ -16,8 +16,7 @@ struct LiveCrowd: Identifiable {
 
 extension Store {
     fileprivate func configure(batchSize: Int, delay: Duration) {
-        liveBatchSize = batchSize
-        oldResultsDelay = delay
+        liveOptions.withLock { $0 = LiveOptions(batchSize: batchSize, oldResultsDelay: delay) }
     }
 
     fileprivate var pinCount: Int { snapshots.reader?.pinCount ?? 0 }

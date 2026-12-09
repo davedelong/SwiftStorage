@@ -12,11 +12,10 @@ extension Store {
     /// `type` must be one the schema stores directly: one of its types, or a type one of them refers to.
     /// Values come back in the order they were first saved, except an `Identifiable` type with an integer id,
     /// whose id is its row's position, comes back in id order.
-    public func fetchAll<T>(_ type: T.Type = T.self) throws(StoreError) -> sending Array<T> {
+    nonisolated public func fetchAll<T>(_ type: T.Type = T.self) async throws(StoreError) -> sending Array<T> {
         // freshly built structs whose fields are all value types (the schema rejects classes),
         // so nothing in them is shared with the store
-        nonisolated(unsafe) let fetched = try read { try $0.fetchAll(type) }
-        return fetched
+        try await read { try $0.fetchAll(type) }
     }
     
     /// The stored values of `type`, sorted, and as many of them as asked for.
@@ -68,9 +67,9 @@ extension Store {
     }
 
     /// The stored values of `type` that `filter` matches.
-    public func fetch<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = [],
-                         limit: Int? = nil, offset: Int = 0) throws(StoreError) -> sending Array<T> {
-        try fetch(Fetch(type, matching: filter, sort: sort, limit: limit, offset: offset))
+    nonisolated public func fetch<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = [],
+                         limit: Int? = nil, offset: Int = 0) async throws(StoreError) -> sending Array<T> {
+        try await fetch(Fetch(type, matching: filter, sort: sort, limit: limit, offset: offset))
     }
 
     /// The stored values that `fetch` asks for.
@@ -79,10 +78,8 @@ extension Store {
     /// let adults = Fetch(Person.self, sort: { $0.lastName.ascending() }) { $0.age >= 18 }
     /// try await store.fetch(adults)
     /// ```
-    public func fetch<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending Array<T> {
-        // see fetchAll: freshly built values share nothing with the store
-        nonisolated(unsafe) let fetched = try read { try $0.fetch(fetch) }
-        return fetched
+    nonisolated public func fetch<T>(_ fetch: Fetch<T>) async throws(StoreError) -> sending Array<T> {
+        try await read { try $0.fetch(fetch) }
     }
 
     /// The stored value of `type` with this id; nil if there isn't one.
@@ -108,10 +105,8 @@ extension Store {
     }
 
     // T isn't constrained, as for StoreOperations.delete
-    private func fetchValues<T>(ids: Array<SQLiteValue>) throws(StoreError) -> sending Array<T> {
-        // see fetchAll: freshly built values share nothing with the store
-        nonisolated(unsafe) let fetched = try read { try $0.fetch(T.self, ids: ids) }
-        return fetched
+    nonisolated private func fetchValues<T>(ids: Array<SQLiteValue>) async throws(StoreError) -> sending Array<T> {
+        try await read { try $0.fetch(T.self, ids: ids) }
     }
 
     /// The first stored value of `type`, in the order given by `sort`.
@@ -139,14 +134,13 @@ extension Store {
         let built = Fetch(type, sort: sort, where: filter)
         return try await first(built)
     }
-    public func first<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = []) throws(StoreError) -> sending T? {
-        try first(Fetch(type, matching: filter, sort: sort))
+    nonisolated public func first<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = []) async throws(StoreError) -> sending T? {
+        try await first(Fetch(type, matching: filter, sort: sort))
     }
 
     /// The first of the stored values that `fetch` asks for; nil if there aren't any.
-    public func first<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending T? {
-        nonisolated(unsafe) let first = try read { try $0.first(fetch) }
-        return first
+    nonisolated public func first<T>(_ fetch: Fetch<T>) async throws(StoreError) -> sending T? {
+        try await read { try $0.first(fetch) }
     }
 
     /// The number of stored values of `type` that `filter` matches, without fetching them.
@@ -164,21 +158,13 @@ extension Store {
     }
 
     /// The number of stored values of `type`, or of just the ones `filter` matches.
-    public func count<T>(of type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) throws(StoreError) -> Int {
-        do {
-            return try operations.count(filter)
-        } catch {
-            throw .init(error)
-        }
+    nonisolated public func count<T>(of type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) async throws(StoreError) -> Int {
+        try await read { try $0.count(filter) }
     }
 
     /// The number of values that fetching `fetch` would return, without fetching them.
-    public func count<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
-        do {
-            return try operations.count(fetch)
-        } catch {
-            throw .init(error)
-        }
+    nonisolated public func count<T>(_ fetch: Fetch<T>) async throws(StoreError) -> Int {
+        try await read { try $0.count(fetch) }
     }
 
     /// Whether `filter` matches any stored value of `type`.
@@ -196,25 +182,17 @@ extension Store {
     }
 
     /// Whether there's any stored value of `type`, or any that `filter` matches.
-    public func exists<T>(_ type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) throws(StoreError) -> Bool {
-        do {
-            return try operations.exists(filter)
-        } catch {
-            throw .init(error)
-        }
+    nonisolated public func exists<T>(_ type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) async throws(StoreError) -> Bool {
+        try await read { try $0.exists(filter) }
     }
 
     /// Whether fetching `fetch` would return any values.
-    public func exists<T>(_ fetch: Fetch<T>) throws(StoreError) -> Bool {
-        do {
-            return try operations.exists(fetch)
-        } catch {
-            throw .init(error)
-        }
+    nonisolated public func exists<T>(_ fetch: Fetch<T>) async throws(StoreError) -> Bool {
+        try await read { try $0.exists(fetch) }
     }
 
     /// Selects the ids of the values that `fetch` asks for.
-    internal func idSelect<T>(_ fetch: Fetch<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
+    nonisolated internal func idSelect<T>(_ fetch: Fetch<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
         try schema.idSelect(fetch)
     }
 

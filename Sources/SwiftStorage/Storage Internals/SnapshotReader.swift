@@ -14,7 +14,7 @@ internal final class SnapshotReader: Sendable {
 
     private struct Holder {
         let connection: Connection
-        /// The snapshots in use. They're numbered in the order they were taken.
+        /// The snapshots in use. They're numbered in the order they were pinned, which might not be the order they were taken.
         var pinned = Dictionary<Int, Snapshot>()
         var nextNumber = 0
         /// The number of the snapshot that `connection` has a read transaction open on.
@@ -56,8 +56,12 @@ internal final class SnapshotReader: Sendable {
     func pin(_ snapshot: Snapshot) throws(SQLiteError) -> PinnedSnapshot {
         do {
             let number = try holder.withLock { holder in
-                // holding an older one is enough: it stops SQLite from checkpointing anything newer
-                if holder.held == nil { try holder.hold(snapshot, number: holder.nextNumber) }
+                // holding the oldest one is enough: it stops SQLite from checkpointing anything newer
+                if let held = holder.held.flatMap({ holder.pinned[$0] }) {
+                    if snapshot.isOlder(than: held) { try holder.hold(snapshot, number: holder.nextNumber) }
+                } else {
+                    try holder.hold(snapshot, number: holder.nextNumber)
+                }
                 let number = holder.nextNumber
                 holder.pinned[number] = snapshot
                 holder.nextNumber += 1
@@ -74,7 +78,7 @@ internal final class SnapshotReader: Sendable {
             let snapshot = holder.pinned.removeValue(forKey: number)
             guard holder.held == number else { return }
 
-            if let oldest = holder.pinned.min(by: { $0.key < $1.key }) {
+            if let oldest = holder.pinned.min(by: { $0.value.isOlder(than: $1.value) }) {
                 // if this fails, then it's still holding an even older snapshot, which is just as safe
                 do {
                     try holder.hold(oldest.value, number: oldest.key, insteadOf: snapshot)
@@ -128,6 +132,7 @@ internal final class Snapshot: @unchecked Sendable {
         }
     }
 
+    func isOlder(than other: Snapshot) -> Bool { sqlite3_snapshot_cmp(pointer, other.pointer) < 0 }
     fileprivate func isSameVersion(as other: Snapshot) -> Bool { sqlite3_snapshot_cmp(pointer, other.pointer) == 0 }
 }
 

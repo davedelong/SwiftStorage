@@ -8,6 +8,7 @@
 import Foundation
 import SQLiteSyntax
 import SQLite3
+import Synchronization
 
 public actor Store {
 
@@ -41,14 +42,20 @@ public actor Store {
     public let location: Location
 
     private let tables: Array<StoredTable>
+    /// Reads the file without waiting for the actor; nil if it can't be read by more than one connection.
+    // before the connection, so that it's closed first: only the connection can clean up the write-ahead log
+    nonisolated internal let readers: ReaderPool?
     internal let connection: Connection
-    internal let changes = ChangeLog()
-    internal let snapshots: LiveSnapshots
+    nonisolated internal let changes: ChangeLog
+    nonisolated internal let snapshots: LiveSnapshots
     
-    /// How many values a live query loads at a time.
-    internal var liveBatchSize = 50
-    /// How long a live query's old results can keep loading values as they're needed, before loading the rest of them.
-    internal var oldResultsDelay = Duration.seconds(1)
+    internal struct LiveOptions {
+        /// How many values a live query loads at a time.
+        var batchSize = 50
+        /// How long a live query's old results can keep loading values as they're needed, before loading the rest of them.
+        var oldResultsDelay = Duration.seconds(1)
+    }
+    nonisolated internal let liveOptions = Mutex(LiveOptions())
     
     private let migrator: any StoreMigrator
     
@@ -84,14 +91,22 @@ public actor Store {
         do {
             let connection = try OpenFile.connect(to: location)
             self.connection = connection
-            self.snapshots = LiveSnapshots(location: location, connection: connection)
+            let changes = ChangeLog()
+            self.changes = changes
+            let snapshots = try LiveSnapshots(location: location, changes: changes, connection: connection)
+            self.snapshots = snapshots
+            if case .file(let url) = location, try connection.query("PRAGMA journal_mode") == [[.text("wal")]] {
+                self.readers = ReaderPool(url)
+            } else {
+                self.readers = nil
+            }
             
             let existingTables = try self.connection.tableDefinitions
             try migrator.migrate(existingTables: existingTables, schema: schema, using: connection)
             
-            connection.onCommit = { [changes, snapshots] tables in
-                snapshots.tablesChanged(tables)
+            connection.onCommit = { [unowned connection] tables in
                 changes.record(tables)
+                snapshots.tablesChanged(tables, connection)
             }
         } catch {
             throw .init(error)
@@ -101,10 +116,27 @@ public actor Store {
 
     internal var operations: StoreOperations { StoreOperations(schema: schema, executor: connection) }
 
-    /// Runs `body` in a transaction that doesn't change anything.
-    internal func read<R>(_ body: (StoreOperations) throws -> R) throws(StoreError) -> R {
+    /// Runs `body` in a transaction that doesn't change anything, without waiting for whatever else the store is doing if possible.
+    ///
+    /// Nothing in its result can be part of the store.
+    @concurrent nonisolated internal func read<R>(_ body: @Sendable (StoreOperations) throws -> R) async throws(StoreError) -> sending R {
+        guard let readers else { return try await readFromActor(body) }
         do {
-            return try connection.transaction(deferred: true) { _ in try body(operations) }
+            return try await readers.read { [schema] connection in
+                nonisolated(unsafe) let result = try connection.transaction(deferred: true) { _ in
+                    try body(StoreOperations(schema: schema, executor: connection))
+                }
+                return result
+            }
+        } catch {
+            throw .init(error)
+        }
+    }
+
+    private func readFromActor<R>(_ body: @Sendable (StoreOperations) throws -> R) throws(StoreError) -> sending R {
+        do {
+            nonisolated(unsafe) let result = try connection.transaction(deferred: true) { _ in try body(operations) }
+            return result
         } catch {
             throw .init(error)
         }

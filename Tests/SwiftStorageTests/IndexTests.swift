@@ -102,7 +102,7 @@ struct IndexTests {
     }
 
     private func plan<T>(_ filter: SwiftStorage.Filter<T>, in store: Store) async throws -> Array<String> {
-        let select = try await store.idSelect(Fetch(matching: filter))
+        let select = try store.idSelect(Fetch(matching: filter))
         return try await store.rows("EXPLAIN QUERY PLAN " + select.sql, select.bindings).compactMap { $0.last?.string }
     }
 

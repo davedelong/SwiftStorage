@@ -129,13 +129,16 @@ struct StorageInternalsTests {
         }
         let connection = try connect("a.db")
         let other = try connect("b.db")
-        let reader = try SnapshotReader(folder.appending(path: "a.db"))
         try other.transaction(deferred: true) { executor in
             try executor.query("SELECT * FROM t")
-            let bad = try Snapshot(of: executor)
+            let a = try Snapshot(of: executor)
             try connection.transaction(deferred: true) { executor in
                 try executor.query("SELECT * FROM t")
-                try body(reader, try Snapshot(of: executor), bad)
+                let b = try Snapshot(of: executor)
+                // which file's is "older" is random, and the older one is opened right away
+                let isSwapped = a.isOlder(than: b)
+                let reader = try SnapshotReader(folder.appending(path: isSwapped ? "b.db" : "a.db"))
+                try body(reader, isSwapped ? a : b, isSwapped ? b : a)
             }
         }
     }
@@ -168,5 +171,39 @@ struct StorageInternalsTests {
             #expect(reader.pinCount == 1)
             withExtendedLifetime((first, second, third)) { }
         }
+    }
+
+    @Test
+    func pinningAnOlderSnapshotLater() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let location = Store.Location.file(folder.appending(path: "a.db"))
+        let writer = try Connection(location: location)
+        try writer.execute("CREATE TABLE t (x); INSERT INTO t VALUES (1)")
+        let connection = try Connection(location: location, readOnly: true)
+        let reader = try SnapshotReader(folder.appending(path: "a.db"))
+
+        var newer: PinnedSnapshot?
+        var older: PinnedSnapshot?
+        try connection.transaction(deferred: true) { executor in
+            try executor.query("SELECT * FROM t")
+            let snapshot = try Snapshot(of: executor)
+            try writer.execute("INSERT INTO t VALUES (2)")
+            newer = try writer.transaction(deferred: true) { executor in
+                try executor.query("SELECT * FROM t")
+                return try reader.pin(Snapshot(of: executor))
+            }
+            older = try reader.pin(snapshot)
+        }
+
+        func isCheckpointed() throws -> Bool {
+            let row = try writer.query("PRAGMA wal_checkpoint(PASSIVE)")[0]
+            return row[1] == row[2]
+        }
+        #expect(try isCheckpointed() == false)
+        older = nil
+        #expect(try isCheckpointed())
+        withExtendedLifetime((newer, older)) { }
     }
 }
