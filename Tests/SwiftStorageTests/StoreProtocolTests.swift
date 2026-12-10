@@ -90,6 +90,13 @@ private func names(_ reader: borrowing some StoreReader & ~Copyable) throws(Stor
     try reader.fetchAll(ProtocolItem.self).map(\.name)
 }
 
+extension Store {
+    /// A reader that isn't in a transaction of its own, for testing what it can do.
+    fileprivate func withReader<R: Sendable>(_ body: (borrowing Reader) throws -> R) rethrows -> R {
+        try body(Reader(operations: operations))
+    }
+}
+
 struct StoreProtocolTests {
 
     private func store() async throws -> Store {
@@ -112,6 +119,26 @@ struct StoreProtocolTests {
         #expect(counts == [2, 3, 1, 1, 1, 2, 1, 0, 0, 1, 1])
         #expect(try await store.fetchAll(ProtocolItem.self) == [ProtocolItem(id: 10, name: "J")])
         #expect(try await store.count(of: ProtocolNote.self) == 0)
+    }
+
+    @Test
+    func aReaderIsAReader() async throws {
+        let store = try await store()
+        let results = try await store.withReader { try everythingAReaderCanDo($0) }
+        #expect(results == expectedReads)
+    }
+
+    @Test
+    func readerErrorsAreStoreErrors() async throws {
+        let store = try await store()
+        await #expect {
+            try await store.withReader { reader in _ = try reader.fetchAll(SaveShelf.self) }
+        } throws: { error in
+            if case .typeNotPartOfSchema(let type)? = error as? StoreError { return isEqual(type, SaveShelf.self) }
+            return false
+        }
+        await #expect(throws: StoreError.self) { try await store.withReader { try $0.count(of: SaveShelf.self) } }
+        await #expect(throws: StoreError.self) { try await store.withReader { try $0.fetch(SaveShelf.self, ids: [1]).count } }
     }
 
     @Test

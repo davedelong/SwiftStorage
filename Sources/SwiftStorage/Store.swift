@@ -192,7 +192,7 @@ public actor Store {
     /// Runs `body` in a transaction that doesn't change anything, without waiting for whatever else the store is doing if possible.
     ///
     /// Nothing in its result can be part of the store.
-    @concurrent nonisolated internal func read<R>(_ body: @Sendable (StoreOperations) throws -> R) async throws(StoreError) -> sending R {
+    @concurrent nonisolated internal func readOperations<R>(_ body: @Sendable (StoreOperations) throws -> R) async throws(StoreError) -> sending R {
         guard let readers else { return try await readFromActor(body) }
         do {
             return try await readers.read { [schema] connection in

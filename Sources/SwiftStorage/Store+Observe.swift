@@ -108,7 +108,7 @@ extension Store {
     private nonisolated func prepare<T>(_ fetch: Fetch<T>) async throws(StoreError) -> PreparedLiveQuery {
         let type = TypeDescriptor.for(T.self)
         let select = try idSelect(fetch)
-        let tables = try await read { try $0.executor.tablesRead(by: select.sql) }.union(schema.tables(holding: type))
+        let tables = try await readOperations { try $0.executor.tablesRead(by: select.sql) }.union(schema.tables(holding: type))
         return PreparedLiveQuery(type: type, sql: select.sql, bindings: select.bindings, tables: tables)
     }
 
@@ -139,7 +139,7 @@ extension Store {
     private nonisolated func rows(of query: PreparedLiveQuery, since version: Int, usingSnapshot: Bool) async throws(StoreError) -> LiveRows? {
         let (batchSize, delay) = liveOptions.withLock { ($0.batchSize, $0.oldResultsDelay) }
         let snapshots = snapshots
-        return try await read { operations in
+        return try await readOperations { operations in
             let (schema, executor) = (operations.schema, operations.executor)
             let ids = try executor.query(query.sql, query.bindings).map { query.type.id(fromColumns: $0) }
 

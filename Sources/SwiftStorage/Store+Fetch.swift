@@ -15,7 +15,7 @@ extension Store {
     nonisolated public func fetchAll<T>(_ type: T.Type = T.self) async throws(StoreError) -> sending Array<T> {
         // freshly built structs whose fields are all value types (the schema rejects classes),
         // so nothing in them is shared with the store
-        try await read { try $0.fetchAll(type) }
+        try await readOperations { try $0.fetchAll(type) }
     }
     
     /// The stored values of `type`, sorted, and as many of them as asked for.
@@ -76,7 +76,7 @@ extension Store {
     /// try await store.fetch(adults)
     /// ```
     nonisolated public func fetch<T>(_ fetch: Fetch<T>) async throws(StoreError) -> sending Array<T> {
-        try await read { try $0.fetch(fetch) }
+        try await readOperations { try $0.fetch(fetch) }
     }
 
     /// The stored value of `type` with this id; nil if there isn't one.
@@ -103,7 +103,7 @@ extension Store {
 
     // T isn't constrained, as for StoreOperations.delete
     nonisolated private func fetchValues<T>(ids: Array<SQLiteValue>) async throws(StoreError) -> sending Array<T> {
-        try await read { try $0.fetch(T.self, ids: ids) }
+        try await readOperations { try $0.fetch(T.self, ids: ids) }
     }
 
     /// The first stored value of `type`, in the order given by `sort`.
@@ -134,7 +134,7 @@ extension Store {
 
     /// The first of the stored values that `fetch` asks for; nil if there aren't any.
     nonisolated public func first<T>(_ fetch: Fetch<T>) async throws(StoreError) -> sending T? {
-        try await read { try $0.first(fetch) }
+        try await readOperations { try $0.first(fetch) }
     }
 
     /// The number of stored values of `type` that `filter` matches, without fetching them.
@@ -151,12 +151,12 @@ extension Store {
 
     /// The number of stored values of `type`, or of just the ones `filter` matches.
     nonisolated public func count<T>(of type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) async throws(StoreError) -> Int {
-        try await read { try $0.count(filter) }
+        try await readOperations { try $0.count(filter) }
     }
 
     /// The number of values that fetching `fetch` would return, without fetching them.
     nonisolated public func count<T>(_ fetch: Fetch<T>) async throws(StoreError) -> Int {
-        try await read { try $0.count(fetch) }
+        try await readOperations { try $0.count(fetch) }
     }
 
     /// Whether `filter` matches any stored value of `type`.
@@ -173,12 +173,12 @@ extension Store {
 
     /// Whether there's any stored value of `type`, or any that `filter` matches.
     nonisolated public func exists<T>(_ type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) async throws(StoreError) -> Bool {
-        try await read { try $0.exists(filter) }
+        try await readOperations { try $0.exists(filter) }
     }
 
     /// Whether fetching `fetch` would return any values.
     nonisolated public func exists<T>(_ fetch: Fetch<T>) async throws(StoreError) -> Bool {
-        try await read { try $0.exists(fetch) }
+        try await readOperations { try $0.exists(fetch) }
     }
 
     /// Selects the ids of the values that `fetch` asks for.

@@ -120,7 +120,7 @@ extension Store {
     }
 
     nonisolated fileprivate func page<T>(of fetch: Fetch<T>, after position: FetchPosition?, count: Int) async throws(StoreError) -> sending FetchPage<T> {
-        try await read { try $0.page(of: fetch, after: position, count: count) }
+        try await readOperations { try $0.page(of: fetch, after: position, count: count) }
     }
 
 }

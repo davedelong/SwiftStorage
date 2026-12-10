@@ -1,0 +1,59 @@
+//
+//  Reader.swift
+//  ORM
+//
+//  Created by Dave DeLong on 12/9/26.
+//
+
+extension Store {
+
+    /// Fetches from a store as part of a read. It only exists until the end of the closure given to `Store.read(_:)`.
+    ///
+    /// It fetches as the store does, with the methods of `StoreReader`, but without waiting, and everything it fetches is from
+    /// the same moment.
+    public struct Reader: ~Copyable {
+
+        internal let operations: StoreOperations
+
+        internal init(operations: StoreOperations) {
+            self.operations = operations
+        }
+
+        fileprivate func read<R>(_ body: (StoreOperations) throws -> R) throws(StoreError) -> R {
+            do {
+                return try body(operations)
+            } catch {
+                throw .init(error)
+            }
+        }
+    }
+
+}
+
+extension Store.Reader: StoreReader {
+
+    public func fetch<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending Array<T> {
+        // see Store.fetchAll: freshly built values share nothing with the store
+        nonisolated(unsafe) let fetched = try read { try $0.fetch(fetch) }
+        return fetched
+    }
+
+    public func fetch<T: Identifiable>(_ type: T.Type = T.self, ids: some Sequence<T.ID>) throws(StoreError) -> sending Array<T> {
+        nonisolated(unsafe) let fetched = try read { try $0.fetch(type, ids: $0.schema.storedIDs(ids, of: type)) }
+        return fetched
+    }
+
+    public func first<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending T? {
+        nonisolated(unsafe) let first = try read { try $0.first(fetch) }
+        return first
+    }
+
+    public func count<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
+        try read { try $0.count(fetch) }
+    }
+
+    public func exists<T>(_ fetch: Fetch<T>) throws(StoreError) -> Bool {
+        try read { try $0.exists(fetch) }
+    }
+
+}
