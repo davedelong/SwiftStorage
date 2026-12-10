@@ -166,22 +166,23 @@ struct OverloadFilterTests {
     // MARK: - SQL
 
     @Test
-    func sqlWithBracketsAroundAName() async throws {
-        #expect(try await Fix.check({ _ in .sql("[age] > 60") }, swift: { $0.age > 60 }) == ["José"])
-        guard case .invalidSQL? = try Fix.error({ .sql("[\($0.age)] > 60") }) else { Issue.record("allowed inside of brackets"); return }
+    func sqlWithAColumnByName() async throws {
+        #expect(try await Fix.check({ _ in .sql { .column("age") > 60 } }, swift: { $0.age > 60 }) == ["José"])
     }
 
     @Test
     func sqlWithAProjectionMadeOutsideTheFilter() async throws {
         let store = try await Fix.store()
         let person = Projection<FixPerson, FixPerson>()
-        let filter = SwiftStorage.Filter<FixPerson>.sql("\(person.age) > \(30) AND \(person.isActive == true) AND \(person.id) IN \([1, 2])")
+        let filter = SwiftStorage.Filter<FixPerson>.sql(person.age, 30, person.isActive == true, person.id, [1, 2]) { age, limit, active, id, ids in
+            age > limit && active && id.isIn(ids)
+        }
         #expect(try await store.fetch(FixPerson.self, matching: filter).map(\.id) == [1])
 
         // being used outside of the subquery is what says which person it is
-        let younger = SwiftStorage.Filter<FixPerson>.sql("\(person.age) > 0") && person.friends.contains { $0.age > person.age }
+        let younger = SwiftStorage.Filter<FixPerson>.sql(person.age) { $0 > 0 } && person.friends.contains { $0.age > person.age }
         #expect(try await store.fetch(FixPerson.self, matching: younger).map(\.id) == [4])
-        let filtered = SwiftStorage.Filter<FixPerson>.sql("\(person.age > 0)") && Stored(FixPerson.self).contains { $0.age > person.age }
+        let filtered = SwiftStorage.Filter<FixPerson>.sql(person.age > 0) { $0 } && Stored(FixPerson.self).contains { $0.age > person.age }
         #expect(try await store.fetch(FixPerson.self, matching: filtered).map(\.id) == [1, 2, 4])
     }
 }

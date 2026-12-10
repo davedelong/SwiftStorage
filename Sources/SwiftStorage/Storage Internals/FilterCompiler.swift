@@ -352,33 +352,20 @@ internal struct FilterCompiler {
         }
     }
 
-    /// Parsed on its own, so whatever the text has in it stays within its part of the filter.
     private mutating func expression(for sql: FilterSQL) throws(StoreError) -> Expression {
-        var text = ""
-        for piece in sql.pieces {
-            switch piece {
-                case .text(let string): text += string
-                case .operand(let value): text += "(\(try self.sql(try operand(value).expression)))"
-                case .filter(let node): text += "(\(try self.sql(try expression(for: node))))"
+        var arguments = Array<Expression>()
+        for argument in sql.arguments {
+            switch argument {
+                case .operand(let value):
+                    arguments.append(try operand(value).expression)
+                case .filter(let node):
+                    arguments.append(try expression(for: node))
                 case .list(let values):
-                    let list = try values.map { value throws(StoreError) in try self.sql(try operand(value).expression) }
-                    text += "(\(list.joined(separator: ", ")))"
+                    let list = try values.map { value throws(StoreError) in try operand(value).expression }
+                    arguments.append(.expressionList(List(list)))
             }
         }
-        if let problem = sql.problem { throw .invalidSQL(text, reason: problem) }
-        do {
-            return try Expression(parsing: text)
-        } catch {
-            throw .invalidSQL(text, reason: "\(error)")
-        }
-    }
-
-    private func sql(_ expression: Expression) throws(StoreError) -> String {
-        do {
-            return try expression.sql()
-        } catch {
-            throw .unknown(error)
-        }
+        return sql.build(arguments)
     }
 
     // MARK: - Comparing stored values

@@ -43,9 +43,6 @@ public enum StoreError: Error {
     case unsupportedKeyPath(_ type: any Any.Type, field: String, reason: String)
     /// A filter compares against a value that has no stored form.
     case unsupportedValue(_ type: any Any.Type)
-    /// The text of a `Filter.sql(_:)` isn't a complete SQL expression.
-    case invalidSQL(String, reason: String)
-    
     case unknown(any Error)
     
     internal init(_ error: any Error) {

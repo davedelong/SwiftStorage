@@ -5,103 +5,109 @@
 //  Created by Dave DeLong on 12/7/26.
 //
 
+import SQLiteSyntax
+
 extension Filter {
 
-    /// A condition written in SQL, for what the other filters can't express.
+    /// A condition built with SQLiteSyntax, for what the other filters can't express.
     ///
-    /// This is internal because the text isn't checked against the schema, and it runs as SQL wherever it came from.
+    /// This is internal because the expression isn't checked against the schema.
     ///
     /// ```swift
-    /// try await store.fetch(Person.self) { $0.age > 18 && .sql("\($0.name) GLOB \(pattern)") }
+    /// try await store.fetch(Person.self) { $0.age > 18 && .sql($0.name, pattern) { .glob($0, negated: false, glob: $1) } }
     /// ```
     ///
-    /// An interpolated property becomes its column, or whatever reads it. Everything else that's interpolated becomes a bound
-    /// parameter, so it needs no quotes and can't be mistaken for SQL. The text has to be one complete expression;
-    /// the fetch throws `StoreError.invalidSQL` if it isn't.
+    /// `build` is given each argument as an expression: a property becomes its column, or whatever reads it; a filter becomes
+    /// its condition; an array or set becomes an `expressionList` of parameters (see `Expression.isIn(_:negated:)`); and
+    /// anything else becomes a bound parameter. `build` shouldn't add parameters of its own, since they're numbered for it.
     ///
     /// Unlike in other filters, nil follows SQL's rules: comparing with it is neither true nor false, and negating that changes nothing.
-    internal static func sql(_ sql: FilterSQL) -> Self {
-        Filter(.sql(sql))
+    internal static func sql(_ build: @escaping @Sendable () -> SQLiteSyntax.Expression) -> Self {
+        Filter(.sql(FilterSQL([]) { _ in build() }))
     }
 
+    internal static func sql<A>(_ a: A, _ build: @escaping @Sendable (SQLiteSyntax.Expression) -> SQLiteSyntax.Expression) -> Self {
+        Filter(.sql(FilterSQL([.init(a)]) { build($0[0]) }))
+    }
+
+    internal static func sql<A, B>(_ a: A, _ b: B,
+                                   _ build: @escaping @Sendable (SQLiteSyntax.Expression, SQLiteSyntax.Expression) -> SQLiteSyntax.Expression) -> Self {
+        Filter(.sql(FilterSQL([.init(a), .init(b)]) { build($0[0], $0[1]) }))
+    }
+
+    internal static func sql<A, B, C>(_ a: A, _ b: B, _ c: C,
+                                      _ build: @escaping @Sendable (SQLiteSyntax.Expression, SQLiteSyntax.Expression,
+                                                                    SQLiteSyntax.Expression) -> SQLiteSyntax.Expression) -> Self {
+        Filter(.sql(FilterSQL([.init(a), .init(b), .init(c)]) { build($0[0], $0[1], $0[2]) }))
+    }
+
+    internal static func sql<A, B, C, D>(_ a: A, _ b: B, _ c: C, _ d: D,
+                                         _ build: @escaping @Sendable (SQLiteSyntax.Expression, SQLiteSyntax.Expression,
+                                                                       SQLiteSyntax.Expression, SQLiteSyntax.Expression) -> SQLiteSyntax.Expression) -> Self {
+        Filter(.sql(FilterSQL([.init(a), .init(b), .init(c), .init(d)]) { build($0[0], $0[1], $0[2], $0[3]) }))
+    }
+
+    internal static func sql<A, B, C, D, E>(_ a: A, _ b: B, _ c: C, _ d: D, _ e: E,
+                                            _ build: @escaping @Sendable (SQLiteSyntax.Expression, SQLiteSyntax.Expression, SQLiteSyntax.Expression,
+                                                                          SQLiteSyntax.Expression, SQLiteSyntax.Expression) -> SQLiteSyntax.Expression) -> Self {
+        Filter(.sql(FilterSQL([.init(a), .init(b), .init(c), .init(d), .init(e)]) { build($0[0], $0[1], $0[2], $0[3], $0[4]) }))
+    }
 }
 
-/// The text of `Filter.sql(_:)`.
-internal struct FilterSQL: Sendable, ExpressibleByStringInterpolation {
+/// The arguments of `Filter.sql`, and how to make its condition from them once they're compiled.
+internal struct FilterSQL: Sendable {
 
-    internal enum Piece: Sendable {
-        case text(String)
+    internal enum Argument: Sendable {
         case operand(FilterOperand)
         case list(Array<FilterOperand>)
         case filter(FilterNode)
-    }
 
-    internal var pieces: Array<Piece>
-
-    init(stringLiteral value: String) {
-        self.pieces = [.text(value)]
-    }
-
-    init(stringInterpolation: StringInterpolation) {
-        self.pieces = stringInterpolation.pieces
-    }
-
-    struct StringInterpolation: StringInterpolationProtocol {
-
-        fileprivate var pieces = Array<Piece>()
-
-        init(literalCapacity: Int, interpolationCount: Int) { }
-
-        mutating func appendLiteral(_ literal: String) { pieces.append(.text(literal)) }
-
-        /// A property.
-        mutating func appendInterpolation<T, V>(_ projection: Projection<T, V>) { pieces.append(.operand(projection.operand)) }
-
-        /// Another filter, as a condition.
-        mutating func appendInterpolation<T>(_ filter: Filter<T>) { pieces.append(.filter(filter.node)) }
-
-        /// A value.
-        mutating func appendInterpolation<V>(_ value: V) { pieces.append(.operand(FilterOperand(value))) }
-
-        /// A list of values in parentheses, for `IN`.
-        mutating func appendInterpolation<V>(_ values: Array<V>) { pieces.append(.list(values.map { FilterOperand($0) })) }
-        mutating func appendInterpolation<V>(_ values: Set<V>) { pieces.append(.list(values.map { FilterOperand($0) })) }
-    }
-
-    /// Why the text can't be used, if it can't: things that would otherwise run, but not as whoever wrote it meant.
-    internal var problem: String? {
-        // what ends the quotes or comment the text is inside of
-        var terminator: String? = nil
-        for piece in pieces {
-            guard case .text(let text) = piece else {
-                if terminator != nil { return "interpolated values can't be inside of quotes or comments" }
-                continue
-            }
-            var rest = text.unicodeScalars[...]
-            func skip(_ string: String) -> Bool {
-                guard rest.starts(with: string.unicodeScalars) else { return false }
-                rest = rest.dropFirst(string.unicodeScalars.count)
-                return true
-            }
-            while let next = rest.first {
-                if let end = terminator {
-                    // a doubled quote closes and reopens, which comes to the same thing
-                    if skip(end) { terminator = nil } else { rest.removeFirst() }
-                } else if skip("--") {
-                    terminator = "\n"
-                } else if skip("/*") {
-                    terminator = "*/"
-                } else {
-                    switch next {
-                        case "'", "\"", "`": terminator = String(next)
-                        case "[": terminator = "]"
-                        case "?", ":", "@", "$": return "parameters are interpolated, as in \\(value)"
-                        default: break
-                    }
-                    rest.removeFirst()
-                }
+        init<A>(_ value: A) {
+            // by its static type, so that, say, a nil String is encoded as one
+            if let source = value as? any FilterSQLArgumentSource {
+                self = source.sqlArgument
+            } else {
+                self = .operand(FilterOperand(value))
             }
         }
-        return nil
+    }
+
+    internal let arguments: Array<Argument>
+    /// Called with an expression for each argument, in order.
+    internal let build: @Sendable (Array<SQLiteSyntax.Expression>) -> SQLiteSyntax.Expression
+
+    init(_ arguments: Array<Argument>, _ build: @escaping @Sendable (Array<SQLiteSyntax.Expression>) -> SQLiteSyntax.Expression) {
+        self.arguments = arguments
+        self.build = build
+    }
+}
+
+/// What isn't just a value when it's an argument of `Filter.sql`.
+internal protocol FilterSQLArgumentSource {
+    var sqlArgument: FilterSQL.Argument { get }
+}
+
+extension Projection: FilterSQLArgumentSource {
+    var sqlArgument: FilterSQL.Argument { .operand(operand) }
+}
+
+extension Filter: FilterSQLArgumentSource {
+    var sqlArgument: FilterSQL.Argument { .filter(node) }
+}
+
+extension Array: FilterSQLArgumentSource {
+    var sqlArgument: FilterSQL.Argument { .list(map { FilterOperand($0) }) }
+}
+
+extension Set: FilterSQLArgumentSource {
+    var sqlArgument: FilterSQL.Argument { .list(map { FilterOperand($0) }) }
+}
+
+extension SQLiteSyntax.Expression {
+
+    /// Whether this is one of the elements of a list that `Filter.sql` was given.
+    internal func isIn(_ list: SQLiteSyntax.Expression, negated: Bool = false) -> SQLiteSyntax.Expression {
+        guard case .expressionList(let elements) = list else { return .inExpression(self, negated: negated, [list]) }
+        return .inExpression(self, negated: negated, Array(elements))
     }
 }

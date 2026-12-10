@@ -374,7 +374,7 @@ struct CompositeIDTests {
     @Test
     func wholeIDsCannotBeUsedEverywhere() async throws {
         let store = try await tickets()
-        await #expect(throws: StoreError.self) { try await store.fetch(Seat.self) { .sql("\($0.id) = 1") } }
+        await #expect(throws: StoreError.self) { try await store.fetch(Seat.self) { .sql($0.id) { $0 == 1 } } }
         await #expect(throws: StoreError.self) { try await store.fetch(Ticket.self) { ($0.upgrade.id ?? a.id) == a.id } }
     }
 

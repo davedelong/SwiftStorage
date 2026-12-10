@@ -8,6 +8,7 @@
 import Foundation
 import struct SQLiteSyntax.Name
 import enum SQLiteSyntax.Table
+import struct SQLiteSyntax.SelectStatement
 import Testing
 @testable import SwiftStorage
 
@@ -309,7 +310,7 @@ struct ChangeLogTests {
         #expect(try await tables { $0.notes.isEmpty } == ["Q_ChangeBook", "Q_ChangeBook_notes"])
         #expect(try await tables { $0.notes.contains { $0.text == "a" } } == ["Q_ChangeBook", "Q_ChangeBook_notes", "Q_ChangeNote"])
         #expect(try await tables { book in Stored(ChangeOther.self).contains { $0.id == book.id } } == ["Q_ChangeBook", "Q_ChangeOther"])
-        #expect(try await tables { _ in .sql("EXISTS (SELECT 1 FROM Q_ChangeOther)") } == ["Q_ChangeBook", "Q_ChangeOther"])
+        #expect(try await tables { _ in .sql { .exists(negated: false, SelectStatement.anyRow(of: "Q_ChangeOther")) } } == ["Q_ChangeBook", "Q_ChangeOther"])
     }
 
     @Test

@@ -449,7 +449,7 @@ struct LiveQueryTests {
     @Test
     func identicalResultsClearAnError() async throws {
         let store = try await store()
-        let people = store.observe(LivePerson.self) { _ in .sql("abs(number) >= 0") }
+        let people = store.observe(LivePerson.self) { _ in .sql { .function("abs", .arguments(expressions: [.column("number")]), nil, nil) >= 0 } }
         try await store.settle()
         let values = people.values
         try await store.save(LivePerson(id: 4, name: "Dee", number: .min))
@@ -631,7 +631,7 @@ struct LiveQueryTests {
         let people = store.observeAll(LivePerson.self)
         try await store.settle()
 
-        people.setFilter { _ in .sql("nonsense = 1") }
+        people.setFilter { _ in .sql { .column("nonsense") == 1 } }
         try await until { people.error != nil }
         #expect(people.values.count == 3)
         #expect(people.values.isCurrent)
@@ -660,7 +660,7 @@ struct LiveQueryTests {
     @Test
     func invalidFilters() async throws {
         let store = try await store()
-        let query = store.observe(LivePerson.self) { _ in .sql("nonsense = 1") }
+        let query = store.observe(LivePerson.self) { _ in .sql { .column("nonsense") == 1 } }
         let changes = ChangeCounter()
         changes.track { _ = query.error }
         try await until { query.error != nil }
@@ -672,7 +672,7 @@ struct LiveQueryTests {
     @Test
     func valuesStayAfterAnError() async throws {
         let store = try await store()
-        let people = store.observe(LivePerson.self) { _ in .sql("abs(number) >= 0") }
+        let people = store.observe(LivePerson.self) { _ in .sql { .function("abs", .arguments(expressions: [.column("number")]), nil, nil) >= 0 } }
         try await store.settle()
         #expect(people.values.count == 3)
 
@@ -694,7 +694,7 @@ struct LiveQueryTests {
     func errorsBeforeTheFirstResults() async throws {
         let store = try await store()
         try await store.save(LivePerson(id: 4, name: "Dee", number: .min))
-        let people = store.observe(LivePerson.self) { _ in .sql("abs(number) >= 0") }
+        let people = store.observe(LivePerson.self) { _ in .sql { .function("abs", .arguments(expressions: [.column("number")]), nil, nil) >= 0 } }
         try await store.settle()
         #expect(people.error != nil)
         #expect(people.isLoaded == false)
