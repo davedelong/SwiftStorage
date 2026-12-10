@@ -27,7 +27,7 @@ private final class OtherProcess {
     init(_ url: URL, like store: Store) async throws {
         self.schema = await store.schema
         self.connection = try Connection(location: .file(url))
-        try connection.shareChanges(to: Set(schema.storedTables.map(\.tableName)))
+        try connection.shareChanges()
         self.notice = ChangeNotice(try #require(await store.noticeName))
         notice.listen { }
     }
@@ -109,6 +109,24 @@ struct SharedChangesTests {
         try other.execute("INSERT INTO Q_SharedNote VALUES (4)")
         try await until { await store.version > before }
         #expect(await store.tables(changedSince: before) == ["Q_SharedNote", "Q_SharedPerson", "Q_SharedPerson_tags"])
+    }
+
+    @Test
+    func unrecordedChangesCouldBeToAnyTableThereIsNow() async throws {
+        let store = try await store()
+        let other = try await OtherProcess(file, like: store)
+        let people = store.observeAll(SharedPerson.self)
+        try await until { people.values.count == 1 }
+        // `ANALYZE` makes one of SQLite's own tables
+        try other.connection.execute("CREATE TABLE added (x); ANALYZE")
+        #expect(try await store.rows("SELECT count(*) FROM sqlite_schema WHERE name = 'sqlite_stat1'") == [[.integer(1)]])
+        await store.findOtherChanges()
+
+        let before = await store.version
+        try other.execute("INSERT INTO Q_SharedPerson VALUES (2, 'other')")
+        try await until { people.values.map(\.name) == ["name", "other"] }
+        #expect(await store.tables(changedSince: before) == ["Q_SharedNote", "Q_SharedPerson", "Q_SharedPerson_tags", "added"])
+        #expect(people.error == nil)
     }
 
     @Test
@@ -275,16 +293,16 @@ struct SharedChangesTests {
     @Test
     func onlyConnectionsThatWriteToFilesShareChanges() throws {
         let memory = try Connection(location: .memory)
-        try memory.shareChanges(to: ["a"])
+        try memory.shareChanges()
         #expect(memory.sharedChanges == nil)
 
         let writer = try Connection(location: .file(file))
         #expect(writer.sharedChanges == nil)
-        try writer.shareChanges(to: ["a"])
+        try writer.shareChanges()
         #expect(writer.sharedChanges != nil)
 
         let reader = try Connection(location: .file(file), readOnly: true)
-        try reader.shareChanges(to: ["a"])
+        try reader.shareChanges()
         #expect(reader.sharedChanges == nil)
     }
 

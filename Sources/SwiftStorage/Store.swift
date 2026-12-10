@@ -46,7 +46,6 @@ public actor Store {
     internal let schema: Schema
     public let location: Location
 
-    private let tables: Array<StoredTable>
     /// Reads the file without waiting for the actor; nil if it can't be read by more than one connection.
     // before the connection, so that it's closed first: only the connection can clean up the write-ahead log
     nonisolated internal let readers: ReaderPool?
@@ -112,7 +111,6 @@ public actor Store {
     internal init(schema: Schema, location: Location = .default, migrator: some StoreMigrator = DefaultMigrator()) throws(StoreError) {
         self.schema = schema
         self.location = location
-        self.tables = schema.storedTables
 
         do {
             let (connection, wasReset) = try migrator.connect(to: location, migrating: schema, hooks: hooks)
@@ -124,7 +122,7 @@ public actor Store {
                 self.readers = nil
             }
             
-            try connection.shareChanges(to: Set(tables.map(\.tableName)))
+            try connection.shareChanges()
             let notifier = StoreChangeNotifier(noticeName: connection.file?.noticeName, location: location, hooks: hooks)
             self.notifier = notifier
             connection.onCommit = { [unowned connection] tables in notifier.didCommit(tables, connection) }

@@ -26,8 +26,6 @@ internal final class SharedChanges {
         let tables: Set<Name<Table>>
     }
 
-    /// Every table that matters.
-    private let tables: Set<Name<Table>>
     /// The last recorded change that's been seen.
     private var version: Int64
     /// The connection's data version as of the last time it looked for changes.
@@ -35,7 +33,7 @@ internal final class SharedChanges {
     /// What's been found by a transaction that hasn't been committed yet.
     private var pending: Found?
 
-    init(tables: Set<Name<Table>>, executor: any SQLExecutor) throws(SQLiteError) {
+    init(executor: any SQLExecutor) throws(SQLiteError) {
         // rows of a table without rowids aren't reported as changes
         var create = Table.Create(name: SharedChanges.table, ifNotExists: true)
         create.columns = [
@@ -44,7 +42,6 @@ internal final class SharedChanges {
         ]
         create.options = [.strict, .withoutRowid]
         try executor.execute(create)
-        self.tables = tables
         // first, in case there's a change between the two
         self.dataVersion = try executor.dataVersion
         self.version = 0
@@ -67,7 +64,8 @@ internal final class SharedChanges {
         let dataVersion = try executor.dataVersion
         var changed = Set<Name<Table>>()
         if dataVersion != self.dataVersion {
-            changed = rows.isEmpty ? tables : Set(rows.map(\.name))
+            // there's no telling what an unrecorded change was to
+            changed = rows.isEmpty ? Set(try executor.tableDefinitions.keys) : Set(rows.map(\.name))
         }
         return Found(version: rows.map(\.version).max() ?? version, dataVersion: dataVersion, tables: changed)
     }
