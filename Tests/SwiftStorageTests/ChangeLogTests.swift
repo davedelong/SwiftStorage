@@ -83,40 +83,41 @@ struct ChangeLogTests {
     @Test
     func statementsOutsideTransactionsCommitThemselves() throws {
         let connection = try connection()
-        var commits = Array<Set<Name<Table>>>()
-        connection.onCommit = { commits.append($0) }
+        let notifier = try connection.startNotifying()
 
         try connection.query("INSERT INTO a VALUES (1)")
+        #expect(notifier.version == 1)
+        #expect(notifier.tables(changedSince: 0) == ["a"])
         try connection.execute("UPDATE a SET x = 2; INSERT INTO b VALUES (1)")
         try connection.query("SELECT * FROM a")
         try connection.query("UPDATE a SET x = 3 WHERE x = 100")
-        #expect(commits == [["a"], ["a", "b"]])
+        #expect(notifier.version == 2)
+        #expect(notifier.tables(changedSince: 1) == ["a", "b"])
     }
 
     @Test
     func transactionsAreReportedOnce() throws {
         let connection = try connection()
-        var commits = Array<Set<Name<Table>>>()
-        connection.onCommit = { commits.append($0) }
+        let notifier = try connection.startNotifying()
 
         try connection.transaction { executor in
             try executor.query("INSERT INTO a VALUES (1)")
             try executor.query("INSERT INTO b VALUES (1)")
             try executor.query("DELETE FROM b WHERE x = 1")
-            #expect(commits.isEmpty)
+            #expect(notifier.version == 0)
         }
-        #expect(commits == [["a", "b"]])
+        #expect(notifier.version == 1)
+        #expect(notifier.tables(changedSince: 0) == ["a", "b"])
 
         _ = try connection.transaction(deferred: true) { try $0.query("SELECT * FROM a") }
-        #expect(commits.count == 1)
+        #expect(notifier.version == 1)
     }
 
     @Test
     func rollbacksAreNotReported() throws {
         struct Stop: Error { }
         let connection = try connection()
-        var commits = Array<Set<Name<Table>>>()
-        connection.onCommit = { commits.append($0) }
+        let notifier = try connection.startNotifying()
 
         #expect(throws: Stop.self) {
             try connection.transaction { executor in
@@ -126,45 +127,31 @@ struct ChangeLogTests {
         }
         // nor is a statement that fails partway through
         #expect(throws: SQLiteError.self) { try connection.query("INSERT INTO a VALUES (5), (6), (5)") }
-        #expect(commits.isEmpty)
+        #expect(notifier.version == 0)
 
         try connection.query("INSERT INTO b VALUES (1)")
-        #expect(commits == [["b"]])
+        #expect(notifier.version == 1)
+        #expect(notifier.tables(changedSince: 0) == ["b"])
     }
 
     @Test
     func statementsBeforeAFailureAreReported() throws {
         let connection = try connection()
-        var commits = Array<Set<Name<Table>>>()
-        connection.onCommit = { commits.append($0) }
+        let notifier = try connection.startNotifying()
 
         #expect(throws: SQLiteError.self) { try connection.execute("INSERT INTO b VALUES (1); INSERT INTO nowhere VALUES (1)") }
-        #expect(commits == [["b"]])
+        #expect(notifier.version == 1)
+        #expect(notifier.tables(changedSince: 0) == ["b"])
     }
 
     @Test
     func aFailedCommitIsNotReported() throws {
         let connection = try Connection(location: .memory)
         try connection.execute("CREATE TABLE a (x PRIMARY KEY); CREATE TABLE b (x REFERENCES a DEFERRABLE INITIALLY DEFERRED)")
-        var commits = Array<Set<Name<Table>>>()
-        connection.onCommit = { commits.append($0) }
+        let notifier = try connection.startNotifying()
 
         #expect(throws: SQLiteError.self) { try connection.transaction { try $0.query("INSERT INTO b VALUES (1)") } }
-        #expect(commits.isEmpty)
-    }
-
-    @Test
-    func theConnectionCanBeUsedWhenACommitIsReported() throws {
-        let connection = try connection()
-        var counts = Array<SQLiteValue>()
-        connection.onCommit = { _ in
-            guard let count = try? connection.query("SELECT count(*) FROM a").first?.first else { return }
-            counts.append(count)
-        }
-        defer { connection.onCommit = nil }
-
-        _ = try connection.transaction { try $0.query("INSERT INTO a VALUES (1), (2)") }
-        #expect(counts == [.integer(2)])
+        #expect(notifier.version == 0)
     }
 
     // MARK: - Saving

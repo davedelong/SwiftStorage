@@ -52,6 +52,7 @@ public actor Store {
     internal let connection: Connection
     /// The file it has open; nil if it's in memory.
     nonisolated internal let file: FileID?
+    /// The connection's, for things that wait for changes without the actor.
     nonisolated internal let notifier: StoreChangeNotifier
     nonisolated internal var snapshots: LiveSnapshots { notifier.snapshots }
     /// The tracers and profilers, which every connection calls.
@@ -126,15 +127,11 @@ public actor Store {
                 self.readers = nil
             }
             
-            let notifier = StoreChangeNotifier(noticeName: registration?.file.noticeName, location: location, hooks: hooks,
-                                               registration: registration)
-            self.notifier = notifier
-            connection.onCommit = { [unowned connection] tables in notifier.didCommit(tables, connection) }
-            try connection.setOwner(self)
+            self.notifier = try connection.startNotifying()
+            connection.setOwner(self)
         } catch {
             throw .init(error)
         }
-        notifier.start { [weak self] in await self?.findOtherChanges() }
     }
 
     // MARK: - Destroying
@@ -163,18 +160,10 @@ public actor Store {
         guard isDestroyed == false else { return }
         isDestroyed = true
 
-        notifier.stop()
         hooks.removeAll()
         // the connections to the file are closed before it's deleted, and the store's last, since it could still be writing the log
         readers?.close()
-        snapshots.close()
         connection.close()
-    }
-
-    /// Updates live queries if another process has changed what they're of.
-    internal func findOtherChanges() {
-        guard isDestroyed == false else { return }
-        notifier.checkOthers(connection)
     }
 
     internal var operations: StoreOperations { StoreOperations(schema: schema, executor: connection) }

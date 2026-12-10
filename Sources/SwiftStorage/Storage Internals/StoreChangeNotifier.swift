@@ -11,8 +11,8 @@ import SQLiteSyntax
 /// Keeps track of what's changed in a store's database, whether it was the store, another store in this process, or another process,
 /// and tells whatever's waiting for those changes.
 ///
-/// It never uses the store's connection on its own, since that belongs to the store's actor: it's only given the connection by
-/// code that's already running there, and asks the store to look for other processes' changes through `checkOthers`.
+/// It belongs to the store's connection, but other things wait on it from outside the store's actor, so it never uses the connection
+/// on its own: the connection passes itself in, and is asked to look for other processes' changes through `checkOthers`.
 internal final class StoreChangeNotifier: Sendable {
 
     private let log = ChangeLog()
@@ -30,7 +30,7 @@ internal final class StoreChangeNotifier: Sendable {
 
     /// Calls `checkOthers` when another store or process might have changed the database, until `stop()`.
     ///
-    /// It's separate from `init` so that `checkOthers` can refer to the store, which doesn't exist until the notifier does.
+    /// It's separate from `init` so that `checkOthers` can refer to the store, which isn't initialized until it has the notifier.
     func start(checkOthers: @escaping @Sendable () async -> Void) {
         notice?.listen { Task { await checkOthers() } }
     }
@@ -38,6 +38,12 @@ internal final class StoreChangeNotifier: Sendable {
     /// Stops calling `checkOthers` for good.
     func stop() {
         notice?.stop()
+    }
+
+    /// Stops for good, and closes the connections that snapshots are read with.
+    func close() {
+        stop()
+        snapshots.close()
     }
 
     // MARK: - Changes

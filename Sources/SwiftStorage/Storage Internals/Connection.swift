@@ -78,17 +78,16 @@ internal final class Connection: SQLExecutor {
     /// The file it's of, if it was opened with any protection.
     private let protectedFile: URL?
     
-    /// Whether it can write to a file, which other processes could be using too.
-    private let writesToFile: Bool
+    private let location: Store.Location
     
     /// What keeps its file from being deleted until it's closed; nil if nothing does.
     var registration: OpenFiles.Registration?
     
-    /// What other processes change; nil until a store owns it, or if no other process can use its database.
+    /// What other processes change; nil until `startNotifying()`, or if no other process can use its database.
     private(set) var sharedChanges: SharedChanges?
     
-    /// Called after each commit, with the tables it changed, along with any that another process had. It may use the connection.
-    var onCommit: ((Set<Name<Table>>) -> Void)?
+    /// What's told about each commit; nil until `startNotifying()`, and once it's closed.
+    private var notifier: StoreChangeNotifier?
     
     // the tables changed by the current transaction
     private var changedTables = Set<String>()
@@ -110,6 +109,7 @@ internal final class Connection: SQLExecutor {
     
     /// A `readOnly` connection can only open a file that a store already has open.
     init(location: Store.Location, readOnly: Bool = false, hooks: StatementHooks? = nil, registration: OpenFiles.Registration? = nil) throws(SQLiteError) {
+        self.location = location
         self.hooks = hooks
         self.registration = registration
         let path: String
@@ -147,7 +147,6 @@ internal final class Connection: SQLExecutor {
         self.handle = handle
         self.openFlags = flags
         self.protectedFile = protectedFile
-        if case .file = location { self.writesToFile = readOnly == false } else { self.writesToFile = false }
         sqlite3_extended_result_codes(handle, 1)
         // another process could be writing, and a checkpoint can briefly get in the way of opening a snapshot
         sqlite3_busy_timeout(handle, 5000)
@@ -181,6 +180,9 @@ internal final class Connection: SQLExecutor {
     /// Closes the handle, after which using the connection throws `SQLiteError.closed`. Does nothing if it's already closed.
     func close() {
         guard let handle else { return }
+        // before the handle, because only the last connection to the file can clean up the write-ahead log
+        notifier?.close()
+        notifier = nil
         // any transaction is rolled back, and the hooks that refer to this go away with the handle
         sqlite3_close_v2(handle)
         self.handle = nil
@@ -189,7 +191,6 @@ internal final class Connection: SQLExecutor {
         started.removeAll()
         storeHooks = StatementHooks.State()
         changedTables.removeAll()
-        onCommit = nil
         sharedChanges = nil
         // last, because the file can be deleted without it
         registration = nil
@@ -305,14 +306,37 @@ internal final class Connection: SQLExecutor {
         }, context)
     }
     
-    /// Called by the store that's going to use it, once the database has been migrated. If this throws, the store doesn't own it.
+    /// Starts keeping track of what's changed, for the store that's going to use it. Only for a connection that can write.
     ///
-    /// The store isn't given to `init` because being owned can add a table, and a file that can't be migrated has to be left as it was.
-    func setOwner(_ store: Store) throws(SQLiteError) {
+    /// It isn't part of `init` because it can add a table, and a file that can't be migrated has to be left as it was.
+    @discardableResult
+    func startNotifying() throws(SQLiteError) -> StoreChangeNotifier {
         // nothing else can use a database in memory, and one that's only read has another connection that does this
-        if writesToFile { sharedChanges = try SharedChanges(executor: self) }
-        // last, because whatever deletes the file can then close the store on another thread
+        if case .file = location, openFlags & SQLITE_OPEN_READONLY == 0 { sharedChanges = try SharedChanges(executor: self) }
+        let notifier = StoreChangeNotifier(noticeName: registration?.file.noticeName, location: location, hooks: hooks, registration: registration)
+        self.notifier = notifier
+        return notifier
+    }
+    
+    /// Called by the store that's going to use it, after `startNotifying()`.
+    func setOwner(_ store: Store) {
+        // as soon as the registration has the store, whatever deletes the file can close this on another thread
+        let notifier = notifier
         registration?.update { $0.store = store }
+        notifier?.start { [weak store] in
+            guard let store else { return }
+            await Connection.findOtherChanges(for: store)
+        }
+    }
+    
+    /// Only the store's actor can use its connection.
+    private static func findOtherChanges(for store: isolated Store) {
+        store.connection.findOtherChanges()
+    }
+    
+    /// Finds out whether another store or process has changed the database. Does nothing if it's closed.
+    func findOtherChanges() {
+        notifier?.checkOthers(self)
     }
     
     func willCommit() throws(SQLiteError) {
@@ -326,7 +350,7 @@ internal final class Connection: SQLExecutor {
         let tables = Set(changedTables.map { Name<Table>($0) })
         changedTables.removeAll()
         let others = sharedChanges?.didCommit() ?? []
-        onCommit?(tables.union(others))
+        notifier?.didCommit(tables.union(others), self)
     }
     
 }

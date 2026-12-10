@@ -35,9 +35,7 @@ struct StoreChangeNotifierTests {
     @Test
     func commitsWakeWaitersForTheirTables() async throws {
         let connection = try connection()
-        let notifier = StoreChangeNotifier(noticeName: nil, location: .memory)
-        connection.onCommit = { [unowned connection] in notifier.didCommit($0, connection) }
-        defer { connection.onCommit = nil }
+        let notifier = try connection.startNotifying()
 
         let a = Task { await notifier.waitForChange(to: ["a"], after: 0) }
         let b = Task { await notifier.waitForChange(to: ["b"], after: 0) }
@@ -53,13 +51,10 @@ struct StoreChangeNotifierTests {
 
     @Test
     func othersChangesWakeWaiters() async throws {
-        // it only has to be a store: neither connection is really its own
-        let store = try Store(storing: SharedNote.self, location: .memory)
         let mine = try connection(.file(file))
-        try mine.setOwner(store)
+        let notifier = try mine.startNotifying()
         let other = try connection(.file(file))
-        try other.setOwner(store)
-        let notifier = StoreChangeNotifier(noticeName: nil, location: .file(file))
+        try other.startNotifying()
 
         let waiter = Task { await notifier.waitForChange(to: ["b"], after: 0) }
         try await until { notifier.waiterCount == 1 }
@@ -92,5 +87,28 @@ struct StoreChangeNotifierTests {
         try await wait()
         #expect(toldCount.withLock { $0 } == 1)
         #expect(postingCount.withLock { $0 } == 0)
+    }
+
+    @Test
+    func closingTheConnectionStopsIt() async throws {
+        let mine = try OpenFiles.connect(to: .file(file))
+        let notifier = try mine.startNotifying()
+        let count = Mutex(0)
+        notifier.start { count.withLock { $0 += 1 } }
+
+        let posting = ChangeNotice(try #require(FileID(file)).noticeName)
+        // otherwise the system's notice could be counted as another process's
+        posting.listen { }
+        defer { posting.stop() }
+        posting.post()
+        try await until { count.withLock { $0 } == 1 }
+
+        mine.close()
+        posting.post()
+        try await wait()
+        #expect(count.withLock { $0 } == 1)
+        // nor does it look when it's asked to
+        mine.findOtherChanges()
+        #expect(notifier.version == 0)
     }
 }
