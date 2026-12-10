@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import enum SQLiteSyntax.Expression
 import Testing
 @testable import SwiftStorage
 
