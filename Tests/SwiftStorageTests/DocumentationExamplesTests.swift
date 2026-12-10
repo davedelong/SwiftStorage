@@ -1,5 +1,5 @@
 //
-//  ReadmeExamplesTests.swift
+//  DocumentationExamplesTests.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/8/26.
@@ -11,8 +11,8 @@ import Synchronization
 import Testing
 @testable import SwiftStorage
 
-// The README's examples, so that they're known to compile and do what it says.
-// Every line of its Swift code has to be somewhere in this file; see `everyExampleIsHere`.
+// The documentation's examples (the README and the articles in SwiftStorage.docc), so that they're known to compile
+// and do what it says. Every line of their Swift code has to be somewhere in this file; see `everyExampleIsHere`.
 
 /// Runs `body` with a temporary folder in place of Application Support, so the default location can be used.
 private func withDefaultLocation(_ body: (URL) async throws -> Void) async throws {
@@ -23,7 +23,7 @@ private func withDefaultLocation(_ body: (URL) async throws -> Void) async throw
 
 // MARK: - Quick Start
 
-enum ReadmeQuickStart {
+enum DocsQuickStart {
 
     struct Person: Identifiable {
         let id: String
@@ -65,7 +65,7 @@ enum ReadmeQuickStart {
 
 // MARK: - Usage
 
-enum ReadmeExamples {
+enum DocsExamples {
 
     struct Author: Identifiable {
         let id: String
@@ -395,17 +395,17 @@ enum ReadmeExamples {
     }
 }
 
-extension ReadmeExamples.Book {
+extension DocsExamples.Book {
     /// Isn't stored, so it can't be filtered on.
     var summary: String { title }
 }
-extension ReadmeExamples.Author: Equatable { }
-extension ReadmeExamples.Book: Equatable { }
-extension ReadmeExamples.Book.Review: Equatable { }
+extension DocsExamples.Author: Equatable { }
+extension DocsExamples.Book: Equatable { }
+extension DocsExamples.Book.Review: Equatable { }
 
 // MARK: - Identity
 
-enum ReadmeIdentity {
+enum DocsIdentity {
 
     struct Seat: Identifiable {
         struct ID: Hashable {
@@ -431,7 +431,7 @@ enum ReadmeIdentity {
     }
 }
 
-enum ReadmeComputedIdentity {
+enum DocsComputedIdentity {
 
     struct Score: Identifiable {
         var game: String
@@ -455,12 +455,12 @@ enum ReadmeComputedIdentity {
     }
 }
 
-// MARK: - Ids That Refer to Stored Values
+// MARK: - IDs That Refer to Stored Values
 
 #if Tagged
 import Tagged
 
-enum ReadmeTaggedIDs {
+enum DocsTaggedIDs {
 
     struct Shop: Identifiable {
         var id: Tagged<Shop, String>
@@ -492,7 +492,7 @@ enum ReadmeTaggedIDs {
 
 // MARK: - Starting over
 
-enum ReadmeReset {
+enum DocsReset {
 
     struct Book: Identifiable { let id: Int; var title: String }
 
@@ -518,23 +518,36 @@ enum ReadmeReset {
     }
 }
 
-// MARK: - Keeping up with the README
+// MARK: - Keeping up with the documentation
 
 @Test
 func everyExampleIsHere() throws {
     let here = URL(filePath: #filePath)
-    let readme = try String(contentsOf: here.deletingLastPathComponent().appending(path: "../../README.md").standardized, encoding: .utf8)
+    let root = here.deletingLastPathComponent().appending(path: "../..").standardized
+    let catalog = root.appending(path: "Sources/SwiftStorage/SwiftStorage.docc")
+    let articles = try FileManager.default.contentsOfDirectory(at: catalog, includingPropertiesForKeys: nil)
+        .filter { $0.pathExtension == "md" }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    let documents = [root.appending(path: "README.md")] + articles
     let lines = Set(try String(contentsOf: here, encoding: .utf8).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) })
 
-    var examples = 0
-    for block in readme.components(separatedBy: "```swift\n").dropFirst() {
-        examples += 1
-        let code = block.components(separatedBy: "```")[0]
-        for line in code.split(separator: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            // this file imports it differently
-            #expect(trimmed.isEmpty || trimmed.hasPrefix("import ") || lines.contains(trimmed), "README line isn't tested: \(trimmed)")
+    var examples = Dictionary<String, Int>()
+    for document in documents {
+        let name = document.lastPathComponent
+        let text = try String(contentsOf: document, encoding: .utf8)
+        examples[name] = 0
+        for block in text.components(separatedBy: "```swift\n").dropFirst() {
+            examples[name, default: 0] += 1
+            let code = block.components(separatedBy: "```")[0]
+            for line in code.split(separator: "\n") {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                // this file imports it differently
+                #expect(trimmed.isEmpty || trimmed.hasPrefix("import ") || lines.contains(trimmed), "\(name) line isn't tested: \(trimmed)")
+            }
         }
     }
-    #expect(examples > 10)
+    // in case the documentation moves, or its code stops being marked as Swift
+    #expect(articles.count >= 6)
+    #expect(examples["README.md", default: 0] >= 1)
+    #expect(examples.values.reduce(0, +) > 20, "\(examples)")
 }
