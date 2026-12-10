@@ -19,14 +19,12 @@ extension Store {
     @discardableResult
     nonisolated(nonsending) public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>,
                                                                 _ change: sending (inout T) throws -> Void) async throws(StoreError) -> Int {
-        let built = Fetch(type, where: filter)
-        return try await updateValues(built, change)
+        try await updateValues(Fetch(type, where: filter), change)
     }
     @discardableResult
     nonisolated(nonsending) public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>,
                                                                 _ change: sending (inout T) throws -> Void) async throws(StoreError) -> Int {
-        let built = Fetch(type, where: filter)
-        return try await updateValues(built, change)
+        try await updateValues(Fetch(type, where: filter), change)
     }
     @discardableResult
     nonisolated(nonsending) public func update<T: Identifiable>(_ type: T.Type = T.self, matching filter: Filter<T>,

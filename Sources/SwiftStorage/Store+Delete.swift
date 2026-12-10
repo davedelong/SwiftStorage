@@ -25,13 +25,11 @@ extension Store {
     /// ```
     @discardableResult
     nonisolated(nonsending) public func delete<T: Identifiable>(_ type: T.Type, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
-        let built = Fetch(type, where: filter)
-        return try await deleteValues(built)
+        try await deleteValues(Fetch(type, where: filter))
     }
     @discardableResult
     nonisolated(nonsending) public func delete<T: Identifiable>(_ type: T.Type, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Int {
-        let built = Fetch(type, where: filter)
-        return try await deleteValues(built)
+        try await deleteValues(Fetch(type, where: filter))
     }
     @discardableResult
     nonisolated(nonsending) public func delete<T: Identifiable>(_ type: T.Type = T.self, matching filter: Filter<T>) async throws(StoreError) -> Int {
@@ -59,13 +57,11 @@ extension Store {
     /// ```
     @discardableResult
     nonisolated(nonsending) public func deleteAll<T>(_ type: T.Type, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
-        let built = Fetch(type, where: filter)
-        return try await deleteValues(built)
+        try await deleteValues(Fetch(type, where: filter))
     }
     @discardableResult
     nonisolated(nonsending) public func deleteAll<T>(_ type: T.Type, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Int {
-        let built = Fetch(type, where: filter)
-        return try await deleteValues(built)
+        try await deleteValues(Fetch(type, where: filter))
     }
     @discardableResult
     public func deleteAll<T>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> Int {
