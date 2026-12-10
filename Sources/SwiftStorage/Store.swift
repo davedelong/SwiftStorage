@@ -43,7 +43,7 @@ public actor Store {
         }
     }
 
-    public let schema: Schema
+    internal let schema: Schema
     public let location: Location
 
     private let tables: Array<StoredTable>
@@ -113,7 +113,7 @@ public actor Store {
     ///
     /// If the file has a table that can't be migrated to the schema, `onIncompatibleSchema` says whether to throw or start over.
     /// An in-memory location always starts out empty.
-    public init(schema: Schema, location: Location = .default, onIncompatibleSchema: IncompatibleSchemaAction = .throw) throws(StoreError) {
+    internal init(schema: Schema, location: Location = .default, onIncompatibleSchema: IncompatibleSchemaAction = .throw) throws(StoreError) {
         self.schema = schema
         self.location = location
         self.tables = schema.storedTables

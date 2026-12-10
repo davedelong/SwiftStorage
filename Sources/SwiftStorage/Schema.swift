@@ -7,7 +7,7 @@
 
 import Foundation
 
-public struct Schema: Sendable {
+internal struct Schema: Sendable {
     
     internal let types: Array<TypeDescriptor>
     
@@ -15,7 +15,7 @@ public struct Schema: Sendable {
     
     private var directTables: Dictionary<ObjectIdentifier, StoredTable>
     
-    public init(_ first: any Any.Type, _ others: any Any.Type...) throws(SchemaError) {
+    internal init(_ first: any Any.Type, _ others: any Any.Type...) throws(SchemaError) {
         let types = [first] + others
         try self.init(types: types)
     }
@@ -81,6 +81,6 @@ public struct Schema: Sendable {
         }
     }
     
-    public var coreTypes: Array<any Any.Type> { types.map(\.rawType) }
+    internal var coreTypes: Array<any Any.Type> { types.map(\.rawType) }
     
 }
