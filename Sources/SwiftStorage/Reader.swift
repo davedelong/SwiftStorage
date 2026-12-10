@@ -7,6 +7,22 @@
 
 extension Store {
 
+    /// Fetches several things at once, all from the same moment, as nothing changes in between.
+    ///
+    /// ```swift
+    /// let (author, posts) = try await store.read { reader in
+    ///     (try reader.fetch(Person.self, id: id), try reader.fetch(Post.self) { $0.author.id == id })
+    /// }
+    /// ```
+    ///
+    /// It doesn't wait for whatever else the store is doing, such as a transaction, unless the store is in memory.
+    /// Anything that's saved in the meantime isn't seen, even by fetches that come after it.
+    ///
+    /// An error that `body` throws is thrown as a `StoreError`: if it isn't one already, it's in `StoreError.unknown`.
+    nonisolated public func read<R>(_ body: @Sendable (borrowing Reader) throws -> sending R) async throws(StoreError) -> sending R {
+        try await readOperations { try body(Reader(operations: $0)) }
+    }
+
     /// Fetches from a store as part of a read. It only exists until the end of the closure given to `Store.read(_:)`.
     ///
     /// It fetches as the store does, with the methods of `StoreReader`, but without waiting, and everything it fetches is from
