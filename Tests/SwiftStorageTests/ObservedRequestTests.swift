@@ -447,7 +447,7 @@ private final class OtherProcess {
     init(_ url: URL, like store: Store) async throws {
         self.schema = await store.schema
         self.connection = try Connection(location: .file(url))
-        connection.sharedChanges = try SharedChanges(tables: Set(schema.storedTables.map(\.tableName)), executor: connection)
+        try connection.shareChanges(to: Set(schema.storedTables.map(\.tableName)))
         self.notice = ChangeNotice(try #require(await store.requestNoticeName))
         notice.listen { }
     }

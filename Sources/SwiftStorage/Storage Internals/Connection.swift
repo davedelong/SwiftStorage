@@ -81,8 +81,11 @@ internal final class Connection: SQLExecutor {
     /// The file a store has open. It's released after `deinit` closes the handle.
     var file: OpenFile?
     
-    /// What other processes change; nil if none of them can.
-    var sharedChanges: SharedChanges?
+    /// Whether it can write to a file, which other processes could be using too.
+    private let writesToFile: Bool
+    
+    /// What other processes change; nil until `shareChanges(to:)`, or if it's not sharing any.
+    private(set) var sharedChanges: SharedChanges?
     
     /// Called after each commit, with the tables it changed, along with any that another process had. It may use the connection.
     var onCommit: ((Set<Name<Table>>) -> Void)?
@@ -143,6 +146,7 @@ internal final class Connection: SQLExecutor {
         self.handle = handle
         self.openFlags = flags
         self.protectedFile = protectedFile
+        if case .file = location { self.writesToFile = readOnly == false } else { self.writesToFile = false }
         sqlite3_extended_result_codes(handle, 1)
         // another process could be writing, and a checkpoint can briefly get in the way of opening a snapshot
         sqlite3_busy_timeout(handle, 5000)
@@ -297,6 +301,15 @@ internal final class Connection: SQLExecutor {
             connection.changedTables.removeAll()
             connection.sharedChanges?.didRollBack()
         }, context)
+    }
+    
+    /// Starts sharing changes to the database with the other processes that can use it, if any can. `tables` are all the ones that matter.
+    ///
+    /// It's separate from `init` because it adds a table, and a file that can't be migrated has to be left as it was.
+    func shareChanges(to tables: Set<Name<Table>>) throws(SQLiteError) {
+        // nothing else can use a database in memory, and one that's only read has another connection that does this
+        guard writesToFile else { return }
+        sharedChanges = try SharedChanges(tables: tables, executor: self)
     }
     
     func willCommit() throws(SQLiteError) {

@@ -152,6 +152,9 @@ struct ResetTests {
         let store = try Store(schema: schema, location: .file(file), migrator: DefaultMigrator(onIncompatibleSchema: .reset))
         #expect(store.wasReset)
         #expect(try tables().contains("Unrelated") == false)
+        // its changes are recorded in the new file, not the one that was deleted
+        try await store.save(ResetThing(id: 1))
+        #expect(try await store.rows("SELECT name FROM SwiftStorage_changes").isEmpty == false)
     }
 
     /// Migrates only the way `DefaultMigrator` does, without any way to reset.

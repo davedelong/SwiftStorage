@@ -27,7 +27,7 @@ private final class OtherProcess {
     init(_ url: URL, like store: Store) async throws {
         self.schema = await store.schema
         self.connection = try Connection(location: .file(url))
-        connection.sharedChanges = try SharedChanges(tables: Set(schema.storedTables.map(\.tableName)), executor: connection)
+        try connection.shareChanges(to: Set(schema.storedTables.map(\.tableName)))
         self.notice = ChangeNotice(try #require(await store.noticeName))
         notice.listen { }
     }
@@ -270,6 +270,22 @@ struct SharedChangesTests {
             await store.findOtherChanges()
             #expect(await store.version == before)
         }
+    }
+
+    @Test
+    func onlyConnectionsThatWriteToFilesShareChanges() throws {
+        let memory = try Connection(location: .memory)
+        try memory.shareChanges(to: ["a"])
+        #expect(memory.sharedChanges == nil)
+
+        let writer = try Connection(location: .file(file))
+        #expect(writer.sharedChanges == nil)
+        try writer.shareChanges(to: ["a"])
+        #expect(writer.sharedChanges != nil)
+
+        let reader = try Connection(location: .file(file), readOnly: true)
+        try reader.shareChanges(to: ["a"])
+        #expect(reader.sharedChanges == nil)
     }
 
     @Test

@@ -124,9 +124,7 @@ public actor Store {
                 self.readers = nil
             }
             
-            if connection.file != nil {
-                connection.sharedChanges = try SharedChanges(tables: Set(tables.map(\.tableName)), executor: connection)
-            }
+            try connection.shareChanges(to: Set(tables.map(\.tableName)))
             let notifier = StoreChangeNotifier(noticeName: connection.file?.noticeName, location: location, hooks: hooks)
             self.notifier = notifier
             connection.onCommit = { [unowned connection] tables in notifier.didCommit(tables, connection) }

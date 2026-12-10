@@ -54,9 +54,9 @@ struct StoreChangeNotifierTests {
     @Test
     func othersChangesWakeWaiters() async throws {
         let mine = try connection(.file(file))
-        mine.sharedChanges = try SharedChanges(tables: ["a", "b"], executor: mine)
+        try mine.shareChanges(to: ["a", "b"])
         let other = try connection(.file(file))
-        other.sharedChanges = try SharedChanges(tables: ["a", "b"], executor: other)
+        try other.shareChanges(to: ["a", "b"])
         let notifier = StoreChangeNotifier(noticeName: nil, location: .file(file))
 
         let waiter = Task { await notifier.waitForChange(to: ["b"], after: 0) }
