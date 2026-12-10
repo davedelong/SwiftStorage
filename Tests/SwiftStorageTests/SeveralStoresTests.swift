@@ -51,29 +51,29 @@ struct SeveralStoresTests {
     @Test
     func theOtherIsToldWhichTablesChanged() async throws {
         let (first, second) = (try open(), try open())
-        let before = second.changes.version
+        let before = second.notifier.version
         try await first.save(SeveralVet(id: 1))
-        try await until { second.changes.version > before }
+        try await until { second.notifier.version > before }
         try await wait()
         // once, with just what changed
-        #expect(second.changes.version == before + 1)
-        #expect(second.changes.tables(changedSince: before) == ["Q_SeveralVet"])
+        #expect(second.notifier.version == before + 1)
+        #expect(second.notifier.tables(changedSince: before) == ["Q_SeveralVet"])
 
-        let next = second.changes.version
+        let next = second.notifier.version
         try await first.save(SeveralPet(id: 1, toys: ["ball"]))
-        try await until { second.changes.version > next }
+        try await until { second.notifier.version > next }
         try await wait()
-        #expect(second.changes.version == next + 1)
-        #expect(second.changes.tables(changedSince: next) == ["Q_SeveralPet", "Q_SeveralPet_toys"])
+        #expect(second.notifier.version == next + 1)
+        #expect(second.notifier.tables(changedSince: next) == ["Q_SeveralPet", "Q_SeveralPet_toys"])
     }
 
     @Test
     func aStoreIsntToldOfItsOwnChanges() async throws {
         let (first, other) = (try open(), try open())
-        let before = first.changes.version
+        let before = first.notifier.version
         try await first.save(SeveralVet(id: 1))
         try await wait()
-        #expect(first.changes.version == before + 1)
+        #expect(first.notifier.version == before + 1)
         withExtendedLifetime(other) { }
     }
 

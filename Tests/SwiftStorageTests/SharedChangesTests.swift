@@ -45,8 +45,8 @@ private final class OtherProcess {
 
 extension Store {
     fileprivate var noticeName: String? { connection.file?.noticeName }
-    fileprivate var version: Int { changes.version }
-    fileprivate func tables(changedSince version: Int) -> Set<Name<Table>> { changes.tables(changedSince: version) }
+    fileprivate var version: Int { notifier.version }
+    fileprivate func tables(changedSince version: Int) -> Set<Name<Table>> { notifier.tables(changedSince: version) }
 }
 
 @Suite(.temporaryFolder) @MainActor
@@ -277,7 +277,7 @@ struct SharedChangesTests {
         let store = try Store(storing: SharedNote.self, location: .memory)
         try await store.save(SharedNote(id: 1))
         await store.findOtherChanges()
-        #expect(store.notice == nil)
+        #expect(store.notifier.isShared == false)
         #expect(try await store.rows("SELECT * FROM sqlite_schema WHERE name = 'SwiftStorage_changes'").isEmpty)
     }
 }

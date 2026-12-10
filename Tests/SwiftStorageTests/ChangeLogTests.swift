@@ -27,9 +27,9 @@ struct ChangeOther: Identifiable { var id: Int }
 extension Store {
     /// The tables changed by `body`, and how many commits changed them.
     func changes(_ body: @Sendable (isolated Store) throws -> Void) rethrows -> (tables: Set<Name<Table>>, commits: Int) {
-        let version = changes.version
+        let version = notifier.version
         try body(self)
-        return (changes.tables(changedSince: version), changes.version - version)
+        return (notifier.tables(changedSince: version), notifier.version - version)
     }
 
     func tablesRead<T>(_ filter: SwiftStorage.Filter<T>, sort: Array<Sort<T>> = []) throws -> Set<Name<Table>> {

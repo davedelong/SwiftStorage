@@ -43,7 +43,7 @@ struct UpdateIsolated: @MainActor Identifiable { let id: Int; var count = 0 }
 
 extension Store {
     /// How many commits have changed something.
-    var changeVersion: Int { changes.version }
+    var changeVersion: Int { notifier.version }
 }
 
 private struct UpdateFailure: Error { }

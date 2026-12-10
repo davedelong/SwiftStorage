@@ -52,7 +52,7 @@ public final class ObservedRequest<Value> {
     public func setRequest(_ request: @escaping @Sendable (borrowing Store.Reader) throws -> sending Value) {
         let store = store
         observation.start(for: self, run: {
-            let version = store.changes.version
+            let version = store.notifier.version
             let (result, tables) = await store.readRecordingTables(request)
             // what it fetches can depend on what it found, so what to wait for is found again each time
             return LiveStep(update: result.map { Optional($0) }, next: (tables, version))
@@ -137,7 +137,7 @@ private final class LatestRows: @unchecked Sendable {
 
 /// Fetches the rows for each query, and builds their values unless they're the same as last time.
 private func fetchValues<each T>(_ queries: repeat Query<each T>, from store: Store, since latest: LatestRows) async -> LiveStep<BuiltValues> {
-    let version = store.changes.version
+    let version = store.notifier.version
     let recorded = await store.readRecordingTables { reader in Box((repeat try reader.rows(each queries))) }
     return LiveStep(update: values(from: recorded.result, since: latest), next: (recorded.tables, version))
 }

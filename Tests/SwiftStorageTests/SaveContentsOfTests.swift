@@ -145,5 +145,5 @@ struct SaveContentsOfTests {
 }
 
 extension Store {
-    fileprivate var changeCount: Int { changes.version }
+    fileprivate var changeCount: Int { notifier.version }
 }

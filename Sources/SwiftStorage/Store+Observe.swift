@@ -137,7 +137,7 @@ extension Store {
 
     /// The query's results, and a version of the store they're at least as new as.
     fileprivate nonisolated func results(of query: PreparedLiveQuery) async -> (Result<LiveRows, StoreError>, version: Int) {
-        let version = changes.version
+        let version = notifier.version
         do {
             return (.success(try await rows(of: query, since: version)), version)
         } catch {

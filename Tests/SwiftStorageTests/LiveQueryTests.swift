@@ -53,7 +53,7 @@ final class ChangeCounter: Sendable {
 
 extension Store {
     /// How many live queries are up to date, and waiting for a change.
-    var waiterCount: Int { changes.waiterCount }
+    var waiterCount: Int { notifier.waiterCount }
 
     /// Waits for this many live queries to be up to date.
     nonisolated func settle(_ queries: Int = 1, sourceLocation: SourceLocation = #_sourceLocation) async throws {
@@ -794,8 +794,8 @@ struct LiveQueryTests {
     func waitingForAChangeThatAlreadyHappened() async throws {
         let store = try await store()
         // returns right away
-        await store.changes.waitForChange(to: ["Q_LivePerson"], after: 0)
-        await Task { await store.changes.waitForChange(to: ["Q_LiveOther"], after: 0) }.cancelAndWait()
+        await store.notifier.waitForChange(to: ["Q_LivePerson"], after: 0)
+        await Task { await store.notifier.waitForChange(to: ["Q_LiveOther"], after: 0) }.cancelAndWait()
         #expect(await store.waiterCount == 0)
     }
 }

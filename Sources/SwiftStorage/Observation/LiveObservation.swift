@@ -20,13 +20,13 @@ internal struct LiveStep<Update> {
 /// It belongs to the actor that owns the object, and stops when the object is deallocated (which deallocates this), or the actor is.
 internal final class LiveObservation {
 
-    private let changes: ChangeLog
+    private let notifier: StoreChangeNotifier
     // weak because it probably owns the object, which owns this
     private weak let owner: (any Actor)?
     private var task: Task<Void, Never>?
 
     init(_ store: Store, owner: isolated any Actor) {
-        self.changes = store.changes
+        self.notifier = store.notifier
         self.owner = owner
     }
 
@@ -42,10 +42,10 @@ internal final class LiveObservation {
                                             receive: @escaping (Receiver, sending Result<Update?, StoreError>) -> Void) {
         task?.cancel()
         let subscriber = LiveSubscriber(owner: owner, receiver: receiver, receive: receive)
-        task = Task { [changes] in
+        task = Task { [notifier] in
             while Task.isCancelled == false {
                 guard let next = await Self.update(subscriber, using: run), next.tables.isEmpty == false else { return }
-                await changes.waitForChange(to: next.tables, after: next.version)
+                await notifier.waitForChange(to: next.tables, after: next.version)
             }
         }
     }

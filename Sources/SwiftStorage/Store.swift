@@ -51,10 +51,8 @@ public actor Store {
     // before the connection, so that it's closed first: only the connection can clean up the write-ahead log
     nonisolated internal let readers: ReaderPool?
     internal let connection: Connection
-    nonisolated internal let changes: ChangeLog
-    nonisolated internal let snapshots: LiveSnapshots
-    /// Tells other processes about changes; nil if none of them can use the same database.
-    nonisolated internal let notice: ChangeNotice?
+    nonisolated internal let notifier: StoreChangeNotifier
+    nonisolated internal var snapshots: LiveSnapshots { notifier.snapshots }
     /// The tracers and profilers, which every connection calls.
     nonisolated private let hooks = StatementHooks()
     
@@ -120,39 +118,24 @@ public actor Store {
             let (connection, wasReset) = try migrator.connect(to: location, migrating: schema, hooks: hooks)
             self.wasReset = wasReset
             self.connection = connection
-            let changes = ChangeLog()
-            self.changes = changes
-            let snapshots = LiveSnapshots(location: location, changes: changes, hooks: hooks)
-            self.snapshots = snapshots
             if case .file(let url, let protection) = location, try connection.pragma("journal_mode") == .text("wal") {
                 self.readers = ReaderPool(url, protection: protection, hooks: hooks)
             } else {
                 self.readers = nil
             }
             
-            if let file = connection.file {
+            if connection.file != nil {
                 connection.sharedChanges = try SharedChanges(tables: Set(tables.map(\.tableName)), executor: connection)
-                notice = ChangeNotice(file.noticeName)
-            } else {
-                notice = nil
             }
-            connection.onCommit = { [unowned connection, notice] tables in
-                changes.record(tables)
-                snapshots.tablesChanged(tables, dataVersion: connection.sharedChanges?.dataVersion, connection)
-                if let notice {
-                    notice.post()
-                    Store.findOtherChanges(connection, changes, snapshots)
-                }
-            }
+            let notifier = StoreChangeNotifier(noticeName: connection.file?.noticeName, location: location, hooks: hooks)
+            self.notifier = notifier
+            connection.onCommit = { [unowned connection] tables in notifier.didCommit(tables, connection) }
         } catch {
             throw .init(error)
         }
         
         connection.file?.store = self
-        notice?.listen { [weak self] in
-            guard let self else { return }
-            Task { await self.findOtherChanges() }
-        }
+        notifier.start { [weak self] in await self?.findOtherChanges() }
     }
 
     // MARK: - Destroying
@@ -181,7 +164,7 @@ public actor Store {
         guard isDestroyed == false else { return }
         isDestroyed = true
 
-        notice?.stop()
+        notifier.stop()
         hooks.removeAll()
         // the connections to the file are closed before it's deleted, and the store's last, since it could still be writing the log
         readers?.close()
@@ -194,13 +177,7 @@ public actor Store {
     /// Updates live queries if another process has changed what they're of.
     internal func findOtherChanges() {
         guard isDestroyed == false else { return }
-        Store.findOtherChanges(connection, changes, snapshots)
-    }
-
-    private static func findOtherChanges(_ connection: Connection, _ changes: ChangeLog, _ snapshots: LiveSnapshots) {
-        guard let shared = connection.sharedChanges, let tables = try? shared.check(connection), tables.isEmpty == false else { return }
-        changes.record(tables)
-        snapshots.tablesChanged(tables, dataVersion: shared.dataVersion, connection)
+        notifier.checkOthers(connection)
     }
 
     internal var operations: StoreOperations { StoreOperations(schema: schema, executor: connection) }
