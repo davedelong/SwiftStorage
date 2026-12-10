@@ -43,10 +43,12 @@ internal final class SnapshotReader: Sendable {
     // separate, so that pinning doesn't wait for loading
     private let holder: Mutex<Holder>
 
-    init(_ url: URL, protection: Store.FileProtection? = nil, hooks: StatementHooks? = nil) throws(SQLiteError) {
+    init(_ url: URL, protection: Store.FileProtection? = nil, hooks: StatementHooks? = nil,
+         registration: OpenFiles.Registration? = nil) throws(SQLiteError) {
         // only the loader runs the store's statements; the other just holds snapshots open
-        self.loader = Mutex(try Connection(location: .file(url, protection: protection), readOnly: true, hooks: hooks))
-        self.holder = Mutex(Holder(connection: try Connection(location: .file(url, protection: protection), readOnly: true)))
+        self.loader = Mutex(try Connection(location: .file(url, protection: protection), readOnly: true, hooks: hooks, registration: registration))
+        self.holder = Mutex(Holder(connection: try Connection(location: .file(url, protection: protection), readOnly: true, registration: registration)))
+        registration?.update { $0.snapshots = self }
     }
 
     /// Closes its connections. Snapshots that are still pinned can't be loaded any more.

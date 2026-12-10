@@ -17,8 +17,8 @@ internal final class ReaderPool: Sendable {
     private final class Reader: @unchecked Sendable {
         let connection: Connection
 
-        init(_ url: URL, protection: Store.FileProtection?, hooks: StatementHooks?) throws(SQLiteError) {
-            connection = try Connection(location: .file(url, protection: protection), readOnly: true, hooks: hooks)
+        init(_ url: URL, protection: Store.FileProtection?, hooks: StatementHooks?, registration: OpenFiles.Registration?) throws(SQLiteError) {
+            connection = try Connection(location: .file(url, protection: protection), readOnly: true, hooks: hooks, registration: registration)
         }
     }
 
@@ -35,16 +35,20 @@ internal final class ReaderPool: Sendable {
     private let url: URL
     private let protection: Store.FileProtection?
     private let hooks: StatementHooks?
+    // weak, because only a connection has anything open
+    private weak let registration: OpenFiles.Registration?
     private let limit: Int
     private let state = Mutex(State())
 
     /// How many connections are open.
     var count: Int { state.withLock { $0.count } }
 
-    init(_ url: URL, protection: Store.FileProtection? = nil, hooks: StatementHooks? = nil, limit: Int = 4) {
+    init(_ url: URL, protection: Store.FileProtection? = nil, hooks: StatementHooks? = nil,
+         registration: OpenFiles.Registration? = nil, limit: Int = 4) {
         self.url = url
         self.protection = protection
         self.hooks = hooks
+        self.registration = registration
         self.limit = limit
     }
 
@@ -84,9 +88,11 @@ internal final class ReaderPool: Sendable {
         if let reader { return reader }
 
         do {
+            // before checking whether it's closed, because until then the store's own connection keeps this from being nil
+            let registration = registration
             // the files might be gone
             if state.withLock({ $0.isClosed }) { throw SQLiteError.closed }
-            let reader = try Reader(url, protection: protection, hooks: hooks)
+            let reader = try Reader(url, protection: protection, hooks: hooks, registration: registration)
             // it could have closed while this was opening
             if state.withLock({ $0.isClosed }) {
                 reader.connection.close()

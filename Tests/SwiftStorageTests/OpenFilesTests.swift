@@ -6,9 +6,43 @@
 //
 
 import Foundation
+import SQLite3
 import Synchronization
 import Testing
 @testable import SwiftStorage
+
+/// Stops SQLite part of the way through closing a connection.
+private final class CloseGate: Sendable {
+    private let closing = Atomic(false)
+    private let semaphore = DispatchSemaphore(value: 0)
+
+    var isClosing: Bool { closing.load(ordering: .sequentiallyConsistent) }
+    func open() { semaphore.signal() }
+
+    func wait() {
+        closing.store(true, ordering: .sequentiallyConsistent)
+        semaphore.wait()
+    }
+}
+
+extension Store {
+    /// Stops at `gate`, which has to outlive this, when the store's connection starts closing.
+    fileprivate func block(_ gate: CloseGate) throws {
+        try connection.withHandle { handle in
+            _ = sqlite3_trace_v2(handle, UInt32(SQLITE_TRACE_CLOSE), { _, gate, _, _ in
+                if let gate { Unmanaged<CloseGate>.fromOpaque(gate).takeUnretainedValue().wait() }
+                return 0
+            }, Unmanaged.passUnretained(gate).toOpaque())
+        }
+    }
+
+    fileprivate func pinOpenThings() throws -> PinnedSnapshot? {
+        try connection.transaction(deferred: true) { executor in
+            _ = try executor.query("SELECT count(*) FROM Q_OpenThing")
+            return try snapshots.pin(executor)
+        }
+    }
+}
 
 struct OpenThing: Identifiable, Equatable { var id: Int; var name = "thing" }
 
@@ -28,7 +62,7 @@ struct OpenFilesTests {
     private func expectDeletable() async throws {
         let id = try #require(FileID(file))
         // destroying it would never finish otherwise
-        try #require(OpenFiles.openingCount(of: id) == 0)
+        try #require(OpenFiles.count(of: id) == 0)
         try await Store.destroy(at: .file(file))
         #expect(exists == false)
     }
@@ -68,7 +102,7 @@ struct OpenFilesTests {
 
         func migrate(to schema: Schema, using connection: any SQLExecutor) throws {
             let id = try #require(FileID(file))
-            #expect(OpenFiles.openingCount(of: id) == 1)
+            #expect(OpenFiles.count(of: id) == 1)
             throw Failure()
         }
     }
@@ -78,8 +112,9 @@ struct OpenFilesTests {
         let store = try Store(storing: OpenThing.self, location: .file(file))
         let id = try #require(store.file)
         #expect(FileID(file) == id)
-        #expect(OpenFiles.openingCount(of: id) == 0)
-        try await expectDeletable()
+        #expect(OpenFiles.count(of: id) == 1)
+        try await Store.destroy(at: .file(file))
+        #expect(exists == false)
         await #expect(throws: StoreError.self) { try await store.fetchAll(OpenThing.self) }
     }
 
@@ -116,7 +151,10 @@ struct OpenFilesTests {
             try Store(storing: OpenThing.self, location: .file(file), onIncompatibleSchema: .reset)
         }
         #expect(try await other.count(of: Other.self) == 0)
-        try await expectDeletable()
+        let id = try #require(other.file)
+        #expect(OpenFiles.count(of: id) == 1)
+        try await Store.destroy(at: .file(file))
+        #expect(exists == false)
     }
 
     @Test
@@ -126,14 +164,15 @@ struct OpenFilesTests {
         #expect(store.wasReset)
         // it's a different file now
         #expect(store.file == FileID(file))
-        try await expectDeletable()
+        try await Store.destroy(at: .file(file))
+        #expect(exists == false)
     }
 
     @Test
     func notResetWhileAnotherStoreIsBeingOpened() async throws {
         try seedIncompatible()
         do {
-            let opening = try OpenFiles.connect(to: .file(file))
+            let connection = try OpenFiles.connect(to: .file(file))
             #expect {
                 try Store(storing: OpenThing.self, location: .file(file), onIncompatibleSchema: .reset)
             } throws: { error in
@@ -141,8 +180,7 @@ struct OpenFilesTests {
                 return true
             }
             let id = try #require(FileID(file))
-            #expect(OpenFiles.openingCount(of: id) == 1)
-            let connection = opening.connection
+            #expect(OpenFiles.count(of: id) == 1)
             #expect(connection.isClosed == false)
         }
         #expect(exists)
@@ -150,14 +188,13 @@ struct OpenFilesTests {
     }
 
     @Test
-    func anUnusedConnectionIsClosed() throws {
-        let opening = try OpenFiles.connect(to: .file(file))
-        let connection = opening.connection
+    func anUnusedConnectionIsForgotten() throws {
+        var connection: Connection? = try OpenFiles.connect(to: .file(file))
         let id = try #require(FileID(file))
-        #expect(OpenFiles.openingCount(of: id) == 1)
-        _ = consume opening
-        #expect(connection.isClosed)
-        #expect(OpenFiles.openingCount(of: id) == 0)
+        #expect(OpenFiles.count(of: id) == 1)
+        #expect(connection?.isClosed == false)
+        connection = nil
+        #expect(OpenFiles.count(of: id) == 0)
     }
 
     // MARK: - Deleting
@@ -166,7 +203,7 @@ struct OpenFilesTests {
     func deletingWaitsForStoresBeingOpened() async throws {
         let isDeleted = Atomic(false)
         try await withThrowingTaskGroup(of: Void.self) { group in
-            let opening = try OpenFiles.connect(to: .file(file))
+            var connection: Connection? = try OpenFiles.connect(to: .file(file))
             group.addTask {
                 try await Store.destroy(at: .file(file))
                 isDeleted.store(true, ordering: .sequentiallyConsistent)
@@ -174,7 +211,8 @@ struct OpenFilesTests {
             try await Task.sleep(for: .milliseconds(100))
             #expect(isDeleted.load(ordering: .sequentiallyConsistent) == false)
             #expect(exists)
-            _ = consume opening
+            #expect(connection?.isClosed == false)
+            connection = nil
             try await group.waitForAll()
         }
         #expect(exists == false)
@@ -192,6 +230,94 @@ struct OpenFilesTests {
             await #expect(throws: StoreError.self) { try await each.fetchAll(OpenThing.self) }
         }
         #expect(exists == false)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func deletingWaitsForADeallocatedStoreToClose() async throws {
+        let gate = CloseGate()
+        let last = Mutex<Store?>(nil)
+        weak var old: Store?
+        do {
+            let store = try Store(storing: OpenThing.self, location: .file(file))
+            try await store.save(OpenThing(id: 1))
+            try await store.block(gate)
+            old = store
+            last.withLock { $0 = store }
+        }
+        // on a thread of its own, since closing it blocks
+        Thread.detachNewThread { last.withLock { $0 = nil } }
+        try await until { gate.isClosing }
+        // it can't be found any more, but SQLite hasn't closed the file yet
+        #expect(old == nil)
+        let id = try #require(FileID(file))
+        #expect(OpenFiles.count(of: id) == 1)
+
+        let isDeleted = Atomic(false)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await Store.destroy(at: .file(file))
+                isDeleted.store(true, ordering: .sequentiallyConsistent)
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(isDeleted.load(ordering: .sequentiallyConsistent) == false)
+            #expect(exists)
+            gate.open()
+            try await group.waitForAll()
+        }
+        #expect(exists == false)
+
+        // the old store's connection has nothing left to do to a new one's log
+        let new = try Store(storing: OpenThing.self, location: .file(file))
+        try await new.save(OpenThing(id: 2))
+        #expect(FileManager.default.fileExists(atPath: path + "-wal"))
+        let other = try Store(storing: OpenThing.self, location: .file(file))
+        #expect(try await other.fetchAll(OpenThing.self).map(\.id) == [2])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func deletingWaitsForAReadToFinish() async throws {
+        let store = try Store(storing: OpenThing.self, location: .file(file))
+        try await store.save(OpenThing(id: 1))
+        let isReading = Atomic(false)
+        let finish = DispatchSemaphore(value: 0)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                let count = try await store.readOperations { operations in
+                    isReading.store(true, ordering: .sequentiallyConsistent)
+                    finish.wait()
+                    return try operations.executor.query("SELECT * FROM Q_OpenThing").count
+                }
+                #expect(count == 1)
+            }
+            try await until { isReading.load(ordering: .sequentiallyConsistent) }
+            group.addTask { try await store.destroy() }
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(exists)
+            finish.signal()
+            try await group.waitForAll()
+        }
+        #expect(exists == false)
+    }
+
+    /// Whatever a live query found can still have a snapshot after its store is gone, which would keep the file open for good.
+    @Test(.timeLimit(.minutes(1)))
+    func deletingClosesSnapshotsThatOutliveTheirStore() async throws {
+        weak var old: Store?
+        let pin: PinnedSnapshot?
+        do {
+            let store = try Store(storing: OpenThing.self, location: .file(file))
+            try await store.save(OpenThing(id: 1))
+            pin = try await store.pinOpenThings()
+            old = store
+        }
+        #expect(pin != nil)
+        try await until { old == nil }
+        let id = try #require(FileID(file))
+        #expect(OpenFiles.count(of: id) == 1)
+        try await Store.destroy(at: .file(file))
+        #expect(exists == false)
+        #expect(OpenFiles.count(of: id) == 0)
+        withExtendedLifetime(pin) { }
     }
 
     /// Opening, destroying and releasing stores of the same file at once neither hangs nor leaves anything behind.

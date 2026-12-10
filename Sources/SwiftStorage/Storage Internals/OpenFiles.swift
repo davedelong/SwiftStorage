@@ -30,93 +30,60 @@ internal struct FileID: Hashable, Sendable {
 /// and this is how they find each other.
 internal enum OpenFiles {
 
-    private struct WeakStore {
-        weak var store: Store?
-        // so that it can be found without a strong reference, which could turn out to be the store's last
-        let id: ObjectIdentifier
+    /// Keeps a file from being deleted, for as long as this exists.
+    ///
+    /// Every connection that a store has to the file holds onto the same one, and only lets go once it's closed. A store that's being
+    /// deallocated can't be found any more, but its connections could still be writing to the file, and SQLite deletes the log when
+    /// they close, which by then could be a new database's.
+    final class Registration: Sendable {
 
-        init(_ store: Store) {
-            self.store = store
-            self.id = ObjectIdentifier(store)
+        /// What can close the connections.
+        struct Owners {
+            weak var store: Store?
+            /// Values that a live query found can keep using this after the store is gone.
+            weak var snapshots: SnapshotReader?
+        }
+
+        let file: FileID
+        private let owners = Mutex(Owners())
+
+        fileprivate init(_ file: FileID) {
+            self.file = file
+        }
+
+        func update(_ change: (inout Owners) -> Void) {
+            owners.withLock { change(&$0) }
+        }
+
+        fileprivate var current: (store: Store?, snapshots: SnapshotReader?) {
+            owners.withLock { ($0.store, $0.snapshots) }
         }
     }
 
-    private struct Entry {
-        /// How many stores are being opened, which can't be closed yet.
-        var opening = 0
-        var stores = Array<WeakStore>()
-
-        /// The stores that still exist; the rest are forgotten.
-        ///
-        /// Don't release these while `all` is locked: one could be the last reference to its store, and closing a database takes a while.
-        mutating func liveStores() -> Array<Store> {
-            let live = stores.compactMap(\.store)
-            stores = live.map { WeakStore($0) }
-            return live
-        }
+    private struct WeakRegistration {
+        // weak, so that whatever's using the file doesn't have to say when it's done, even if it fails to open
+        weak var registration: Registration?
     }
 
-    private static let all = Mutex<Dictionary<FileID, Entry>>([:])
+    private static let all = Mutex<Array<WeakRegistration>>([])
 
-    /// How many stores are in the middle of opening the file.
-    static func openingCount(of id: FileID) -> Int {
-        all.withLock { $0[id]?.opening ?? 0 }
+    // Nothing is closed by releasing these, so it's fine while `all` is locked
+    private static func registrations(of file: FileID, in all: inout Array<WeakRegistration>) -> Array<Registration> {
+        all.removeAll { $0.registration == nil }
+        return all.compactMap(\.registration).filter { $0.file == file }
     }
 
-    private static func update(_ id: FileID, _ change: (inout Entry) -> Void) {
-        // returned from the closure so that they're released after it's unlocked
-        _ = all.withLock { all -> Array<Store> in
-            var entry = all[id] ?? Entry()
-            change(&entry)
-            let stores = entry.liveStores()
-            all[id] = entry.opening == 0 && stores.isEmpty ? nil : entry
-            return stores
-        }
+    /// How many stores have the file open, including ones that are still being opened or closed.
+    static func count(of file: FileID) -> Int {
+        all.withLock { registrations(of: file, in: &$0).count }
     }
 
     // MARK: - Opening
 
-    /// A connection that a store is being opened with. Until a store owns it, nothing can delete its file.
-    ///
-    /// If no store ever does, because something went wrong, the connection is closed.
-    struct Opening: ~Copyable {
-        let connection: Connection
-        /// `nil` if it's in memory.
-        let file: FileID?
-        /// Whether the database had to be deleted and started over.
-        var wasReset = false
-        private var isOwned = false
-
-        fileprivate init(connection: Connection, file: FileID?) {
-            self.connection = connection
-            self.file = file
-        }
-
-        /// Lets `store` be found by whatever deletes the file. That could close it right away on another thread, so it has to be completely set up.
-        consuming func finish(ownedBy store: Store) {
-            isOwned = true
-            guard let file else { return }
-            // at the same time, so that there's never a moment when the file seems not to be open
-            OpenFiles.update(file) {
-                $0.opening -= 1
-                $0.stores.append(WeakStore(store))
-            }
-        }
-
-        deinit {
-            guard isOwned == false else { return }
-            // first, because the file could be deleted as soon as this isn't counted
-            connection.close()
-            if let file { OpenFiles.update(file) { $0.opening -= 1 } }
-        }
-    }
-
-    /// Connects to the database at `location`, for a store.
-    static func connect(to location: Store.Location, hooks: StatementHooks? = nil) throws(StoreError) -> sending Opening {
+    /// Connects to the database at `location`, for a store. A file can't be deleted until the connection is closed.
+    static func connect(to location: Store.Location, hooks: StatementHooks? = nil) throws(StoreError) -> sending Connection {
         do {
-            guard case .file(let url, _) = location else {
-                return Opening(connection: try Connection(location: location, hooks: hooks), file: nil)
-            }
+            guard case .file(let url, _) = location else { return try Connection(location: location, hooks: hooks) }
 
             // it's nobody else's job to make this one's folder
             if url == Store.Location.defaultURL {
@@ -126,18 +93,15 @@ internal enum OpenFiles {
             // locked until the file is open: a new file can't be identified before then, and it mustn't be deleted part of the way through
             return try all.withLock { all in
                 let connection = try Connection(location: location, hooks: hooks)
-                guard let id = FileID(url) else { throw SQLiteError(code: SQLITE_CANTOPEN, message: nil, handle: nil) }
-                all[id, default: Entry()].opening += 1
-                return Opening(connection: connection, file: id)
+                guard let file = FileID(url) else { throw SQLiteError(code: SQLITE_CANTOPEN, message: nil, handle: nil) }
+                let registration = Registration(file)
+                connection.registration = registration
+                all.append(WeakRegistration(registration: registration))
+                return connection
             }
         } catch {
             throw .init(error)
         }
-    }
-
-    /// Called once `store` has closed its connection, so that the file can be deleted.
-    static func remove(_ store: Store, from file: FileID) {
-        update(file) { $0.stores.removeAll { $0.id == ObjectIdentifier(store) } }
     }
 
     // MARK: - Deleting
@@ -146,34 +110,37 @@ internal enum OpenFiles {
     static func delete(_ url: URL) async throws(StoreError) {
         while true {
             // locked, so that no other store can open the file part of the way through
-            let (deleted, stores) = try all.withLock { all throws(StoreError) -> (Bool, Array<Store>) in
-                if let id = FileID(url) {
-                    let stores = all[id]?.liveStores() ?? []
-                    guard stores.isEmpty, all[id]?.opening ?? 0 == 0 else { return (false, stores) }
-                    all[id] = nil
+            let owners = try all.withLock { all throws(StoreError) -> Array<(store: Store?, snapshots: SnapshotReader?)>? in
+                if let file = FileID(url) {
+                    let registrations = registrations(of: file, in: &all)
+                    // returned so that they're released after it's unlocked: one could be the last reference to its store, and closing
+                    // a database takes a while. The registrations aren't, because that would make the file look open
+                    guard registrations.isEmpty else { return registrations.map(\.current) }
                 }
                 try deleteFiles(url)
-                return (true, [])
+                return nil
             }
-            if deleted { return }
-            for store in stores { await store.close() }
-            // a store that's still being opened
-            if stores.isEmpty { try? await Task.sleep(for: .milliseconds(1)) }
+            guard let owners else { return }
+            for owner in owners {
+                await owner.store?.close()
+                owner.snapshots?.close()
+            }
+            // one could still be opening, or finishing a read, or being deallocated
+            try? await Task.sleep(for: .milliseconds(1))
         }
     }
 
     /// Closes the connection and deletes its database, so that it can be created again. Nothing else in this process can have it open.
-    static func reset(_ opening: consuming Opening, at url: URL) throws(StoreError) {
-        guard let file = opening.file else { return }
-        let connection = opening.connection
-        let (deleted, _) = try all.withLock { all throws(StoreError) -> (Bool, Array<Store>) in
-            let stores = all[file]?.liveStores() ?? []
-            guard stores.isEmpty, all[file]?.opening == 1 else { return (false, stores) }
+    static func reset(_ connection: Connection, at url: URL) throws(StoreError) {
+        guard let file = connection.registration?.file else { return }
+        let isDeleted = try all.withLock { all throws(StoreError) in
+            // the connection's own
+            guard registrations(of: file, in: &all).count == 1 else { return false }
             connection.close()
             try deleteFiles(url)
-            return (true, [])
+            return true
         }
-        if deleted == false { throw .cannotResetOpenFile(url) }
+        if isDeleted == false { throw .cannotResetOpenFile(url) }
     }
 
     private static func deleteFiles(_ url: URL) throws(StoreError) {

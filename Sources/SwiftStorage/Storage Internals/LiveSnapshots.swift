@@ -26,14 +26,17 @@ internal final class LiveSnapshots: Sendable {
     private let location: Store.Location
     private let changes: ChangeLog
     private let hooks: StatementHooks?
+    // weak, because live queries can keep this after the store is gone
+    private weak let registration: OpenFiles.Registration?
     private let state = Mutex(State())
 
     var reader: SnapshotReader? { state.withLock { $0.reader } }
 
-    init(location: Store.Location, changes: ChangeLog, hooks: StatementHooks? = nil) {
+    init(location: Store.Location, changes: ChangeLog, hooks: StatementHooks? = nil, registration: OpenFiles.Registration? = nil) {
         self.location = location
         self.changes = changes
         self.hooks = hooks
+        self.registration = registration
     }
 
     /// Other connections can't open an in-memory database.
@@ -48,7 +51,9 @@ internal final class LiveSnapshots: Sendable {
         let snapshot = try Snapshot(of: executor)
         let reader = try state.withLock { state in
             if state.isClosed { throw SQLiteError.closed }
-            let reader = if let existing = state.reader { existing } else { try SnapshotReader(url, protection: protection, hooks: hooks) }
+            let reader = if let existing = state.reader { existing } else {
+                try SnapshotReader(url, protection: protection, hooks: hooks, registration: registration)
+            }
             state.reader = reader
             return reader
         }

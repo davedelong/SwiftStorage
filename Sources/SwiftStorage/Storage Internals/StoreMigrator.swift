@@ -12,16 +12,16 @@ internal protocol StoreMigrator: Sendable {
     /// Makes the database's tables the ones that `schema` needs. If it can't, it doesn't change anything.
     func migrate(to schema: Schema, using connection: any SQLExecutor) throws
 
-    /// Connects to the database at `location` for a store, and migrates it to `schema`.
-    func connect(to location: Store.Location, migrating schema: Schema, hooks: StatementHooks) throws -> sending OpenFiles.Opening
+    /// Connects to the database at `location` for a store, and migrates it to `schema`. Returns whether that meant starting the database over.
+    func connect(to location: Store.Location, migrating schema: Schema, hooks: StatementHooks) throws -> sending (connection: Connection, wasReset: Bool)
 }
 
 extension StoreMigrator {
 
-    func connect(to location: Store.Location, migrating schema: Schema, hooks: StatementHooks) throws -> sending OpenFiles.Opening {
-        let opening = try OpenFiles.connect(to: location, hooks: hooks)
-        try migrate(to: schema, using: opening.connection)
-        return opening
+    func connect(to location: Store.Location, migrating schema: Schema, hooks: StatementHooks) throws -> sending (connection: Connection, wasReset: Bool) {
+        let connection = try OpenFiles.connect(to: location, hooks: hooks)
+        try migrate(to: schema, using: connection)
+        return (connection, false)
     }
 }
 
@@ -30,21 +30,20 @@ struct DefaultMigrator: StoreMigrator {
     /// What to do with a database file that has tables it can't migrate.
     var onIncompatibleSchema: Store.IncompatibleSchemaAction = .throw
 
-    func connect(to location: Store.Location, migrating schema: Schema, hooks: StatementHooks) throws -> sending OpenFiles.Opening {
-        let opening = try OpenFiles.connect(to: location, hooks: hooks)
+    func connect(to location: Store.Location, migrating schema: Schema, hooks: StatementHooks) throws -> sending (connection: Connection, wasReset: Bool) {
+        let connection = try OpenFiles.connect(to: location, hooks: hooks)
         do {
-            try migrate(to: schema, using: opening.connection)
-            return opening
+            try migrate(to: schema, using: connection)
+            return (connection, false)
         } catch StoreError.incompatibleTable(let table, let problems) {
             // an in-memory database is always new, so there's nothing it could start over from
             guard onIncompatibleSchema == .reset, case .file(let url, _) = location else {
                 throw StoreError.incompatibleTable(table, problems)
             }
-            try OpenFiles.reset(opening, at: url)
-            var new = try OpenFiles.connect(to: location, hooks: hooks)
-            new.wasReset = true
-            try migrate(to: schema, using: new.connection)
-            return new
+            try OpenFiles.reset(connection, at: url)
+            let new = try OpenFiles.connect(to: location, hooks: hooks)
+            try migrate(to: schema, using: new)
+            return (new, true)
         }
     }
 

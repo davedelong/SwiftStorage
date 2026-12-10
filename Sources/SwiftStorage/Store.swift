@@ -115,22 +115,22 @@ public actor Store {
         self.location = location
 
         do {
-            let opening = try migrator.connect(to: location, migrating: schema, hooks: hooks)
-            let connection = opening.connection
-            self.wasReset = opening.wasReset
+            let (connection, wasReset) = try migrator.connect(to: location, migrating: schema, hooks: hooks)
+            let registration = connection.registration
+            self.wasReset = wasReset
             self.connection = connection
-            self.file = opening.file
+            self.file = registration?.file
             if case .file(let url, let protection) = location, try connection.pragma("journal_mode") == .text("wal") {
-                self.readers = ReaderPool(url, protection: protection, hooks: hooks)
+                self.readers = ReaderPool(url, protection: protection, hooks: hooks, registration: registration)
             } else {
                 self.readers = nil
             }
             
-            let notifier = StoreChangeNotifier(noticeName: opening.file?.noticeName, location: location, hooks: hooks)
+            let notifier = StoreChangeNotifier(noticeName: registration?.file.noticeName, location: location, hooks: hooks,
+                                               registration: registration)
             self.notifier = notifier
             connection.onCommit = { [unowned connection] tables in notifier.didCommit(tables, connection) }
-            try connection.shareChanges()
-            opening.finish(ownedBy: self)
+            try connection.setOwner(self)
         } catch {
             throw .init(error)
         }
@@ -169,7 +169,6 @@ public actor Store {
         readers?.close()
         snapshots.close()
         connection.close()
-        if let file { OpenFiles.remove(self, from: file) }
     }
 
     /// Updates live queries if another process has changed what they're of.

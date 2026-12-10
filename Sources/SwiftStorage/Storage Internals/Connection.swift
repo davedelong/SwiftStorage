@@ -81,7 +81,10 @@ internal final class Connection: SQLExecutor {
     /// Whether it can write to a file, which other processes could be using too.
     private let writesToFile: Bool
     
-    /// What other processes change; nil until `shareChanges()`, or if no other process can use its database.
+    /// What keeps its file from being deleted until it's closed; nil if nothing does.
+    var registration: OpenFiles.Registration?
+    
+    /// What other processes change; nil until a store owns it, or if no other process can use its database.
     private(set) var sharedChanges: SharedChanges?
     
     /// Called after each commit, with the tables it changed, along with any that another process had. It may use the connection.
@@ -106,8 +109,9 @@ internal final class Connection: SQLExecutor {
     private var started = Dictionary<OpaquePointer, ContinuousClock.Instant>()
     
     /// A `readOnly` connection can only open a file that a store already has open.
-    init(location: Store.Location, readOnly: Bool = false, hooks: StatementHooks? = nil) throws(SQLiteError) {
+    init(location: Store.Location, readOnly: Bool = false, hooks: StatementHooks? = nil, registration: OpenFiles.Registration? = nil) throws(SQLiteError) {
         self.hooks = hooks
+        self.registration = registration
         let path: String
         var protection: Store.FileProtection?
         var protectedFile: URL?
@@ -170,6 +174,7 @@ internal final class Connection: SQLExecutor {
     }
     
     deinit {
+        // the registration is released after this
         sqlite3_close_v2(handle)
     }
     
@@ -186,6 +191,8 @@ internal final class Connection: SQLExecutor {
         changedTables.removeAll()
         onCommit = nil
         sharedChanges = nil
+        // last, because the file can be deleted without it
+        registration = nil
     }
     
     var isClosed: Bool { handle == nil }
@@ -298,13 +305,14 @@ internal final class Connection: SQLExecutor {
         }, context)
     }
     
-    /// Called by the store that's going to use it, once the database has been migrated.
+    /// Called by the store that's going to use it, once the database has been migrated. If this throws, the store doesn't own it.
     ///
-    /// It isn't part of `init` because it can add a table, and a file that can't be migrated has to be left as it was.
-    func shareChanges() throws(SQLiteError) {
+    /// The store isn't given to `init` because being owned can add a table, and a file that can't be migrated has to be left as it was.
+    func setOwner(_ store: Store) throws(SQLiteError) {
         // nothing else can use a database in memory, and one that's only read has another connection that does this
-        guard writesToFile else { return }
-        sharedChanges = try SharedChanges(executor: self)
+        if writesToFile { sharedChanges = try SharedChanges(executor: self) }
+        // last, because whatever deletes the file can then close the store on another thread
+        registration?.update { $0.store = store }
     }
     
     func willCommit() throws(SQLiteError) {

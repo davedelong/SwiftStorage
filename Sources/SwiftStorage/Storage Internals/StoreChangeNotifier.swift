@@ -23,9 +23,9 @@ internal final class StoreChangeNotifier: Sendable {
 
     /// - Parameter noticeName: The name of the notice that's posted when the database changes, which is the same for every store
     ///   that has it open; nil if no other store can.
-    init(noticeName: String?, location: Store.Location, hooks: StatementHooks? = nil) {
+    init(noticeName: String?, location: Store.Location, hooks: StatementHooks? = nil, registration: OpenFiles.Registration? = nil) {
         self.notice = noticeName.map(ChangeNotice.init)
-        self.snapshots = LiveSnapshots(location: location, changes: log, hooks: hooks)
+        self.snapshots = LiveSnapshots(location: location, changes: log, hooks: hooks, registration: registration)
     }
 
     /// Calls `checkOthers` when another store or process might have changed the database, until `stop()`.
