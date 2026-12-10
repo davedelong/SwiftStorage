@@ -50,6 +50,8 @@ public actor Store {
     // before the connection, so that it's closed first: only the connection can clean up the write-ahead log
     nonisolated internal let readers: ReaderPool?
     internal let connection: Connection
+    /// The file it has open; nil if it's in memory.
+    nonisolated internal let file: FileID?
     nonisolated internal let notifier: StoreChangeNotifier
     nonisolated internal var snapshots: LiveSnapshots { notifier.snapshots }
     /// The tracers and profilers, which every connection calls.
@@ -113,24 +115,22 @@ public actor Store {
         self.location = location
 
         do {
-            let (connection, wasReset) = try migrator.connect(to: location, migrating: schema, hooks: hooks)
-            self.wasReset = wasReset
+            let opening = try migrator.connect(to: location, migrating: schema, hooks: hooks)
+            let connection = opening.connection
+            self.wasReset = opening.wasReset
             self.connection = connection
+            self.file = opening.file
             if case .file(let url, let protection) = location, try connection.pragma("journal_mode") == .text("wal") {
                 self.readers = ReaderPool(url, protection: protection, hooks: hooks)
             } else {
                 self.readers = nil
             }
             
-            let notifier = StoreChangeNotifier(noticeName: connection.file?.noticeName, location: location, hooks: hooks)
+            let notifier = StoreChangeNotifier(noticeName: opening.file?.noticeName, location: location, hooks: hooks)
             self.notifier = notifier
             connection.onCommit = { [unowned connection] tables in notifier.didCommit(tables, connection) }
-        } catch {
-            throw .init(error)
-        }
-        
-        do {
-            try connection.setOwner(self)
+            try connection.shareChanges()
+            opening.finish(ownedBy: self)
         } catch {
             throw .init(error)
         }
@@ -145,7 +145,7 @@ public actor Store {
     /// It's fine if there isn't a file. An in-memory location has nothing to delete.
     public static func destroy(at location: Location) async throws(StoreError) {
         guard case .file(let url, _) = location else { return }
-        try await OpenFile.delete(url)
+        try await OpenFiles.delete(url)
     }
 
     /// Closes the store and deletes its database, as `destroy(at:)` does, along with every other store in this process that has it open.
@@ -169,8 +169,7 @@ public actor Store {
         readers?.close()
         snapshots.close()
         connection.close()
-        // so the file can be deleted
-        connection.file = nil
+        if let file { OpenFiles.remove(self, from: file) }
     }
 
     /// Updates live queries if another process has changed what they're of.

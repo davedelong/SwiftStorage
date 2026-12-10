@@ -447,7 +447,7 @@ private final class OtherProcess {
     init(_ url: URL, like store: Store) async throws {
         self.schema = await store.schema
         self.connection = try Connection(location: .file(url))
-        try connection.setOwner(store)
+        try connection.shareChanges()
         self.notice = ChangeNotice(try #require(await store.requestNoticeName))
         notice.listen { }
     }
@@ -464,7 +464,7 @@ private final class OtherProcess {
 }
 
 extension Store {
-    fileprivate var requestNoticeName: String? { connection.file?.noticeName }
+    fileprivate var requestNoticeName: String? { file?.noticeName }
 }
 
 @Suite(.temporaryFolder) @MainActor

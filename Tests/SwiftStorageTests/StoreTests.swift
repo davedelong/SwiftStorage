@@ -298,5 +298,5 @@ struct StoreTests {
 }
 
 extension Store {
-    fileprivate var noticeName: String? { connection.file?.noticeName }
+    fileprivate var noticeName: String? { file?.noticeName }
 }

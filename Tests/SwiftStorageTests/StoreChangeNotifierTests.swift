@@ -53,12 +53,10 @@ struct StoreChangeNotifierTests {
 
     @Test
     func othersChangesWakeWaiters() async throws {
-        // it only has to be a store: neither connection is really its own
-        let store = try Store(storing: SharedNote.self, location: .memory)
         let mine = try connection(.file(file))
-        try mine.setOwner(store)
+        try mine.shareChanges()
         let other = try connection(.file(file))
-        try other.setOwner(store)
+        try other.shareChanges()
         let notifier = StoreChangeNotifier(noticeName: nil, location: .file(file))
 
         let waiter = Task { await notifier.waitForChange(to: ["b"], after: 0) }

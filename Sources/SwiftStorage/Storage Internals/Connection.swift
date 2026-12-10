@@ -78,13 +78,10 @@ internal final class Connection: SQLExecutor {
     /// The file it's of, if it was opened with any protection.
     private let protectedFile: URL?
     
-    /// The file a store has open. It's released after `deinit` closes the handle.
-    var file: OpenFile?
-    
     /// Whether it can write to a file, which other processes could be using too.
     private let writesToFile: Bool
     
-    /// What other processes change; nil until a store owns it, or if no other process can use its database.
+    /// What other processes change; nil until `shareChanges()`, or if no other process can use its database.
     private(set) var sharedChanges: SharedChanges?
     
     /// Called after each commit, with the tables it changed, along with any that another process had. It may use the connection.
@@ -177,8 +174,6 @@ internal final class Connection: SQLExecutor {
     }
     
     /// Closes the handle, after which using the connection throws `SQLiteError.closed`. Does nothing if it's already closed.
-    ///
-    /// `file` is kept, so that no other store can open the file until it's released.
     func close() {
         guard let handle else { return }
         // any transaction is rolled back, and the hooks that refer to this go away with the handle
@@ -303,14 +298,13 @@ internal final class Connection: SQLExecutor {
         }, context)
     }
     
-    /// Called by the store that's going to use it, once the database has been migrated. If this throws, the store doesn't own it.
+    /// Called by the store that's going to use it, once the database has been migrated.
     ///
-    /// The store isn't given to `init` because being owned can add a table, and a file that can't be migrated has to be left as it was.
-    func setOwner(_ store: Store) throws(SQLiteError) {
+    /// It isn't part of `init` because it can add a table, and a file that can't be migrated has to be left as it was.
+    func shareChanges() throws(SQLiteError) {
         // nothing else can use a database in memory, and one that's only read has another connection that does this
-        if writesToFile { sharedChanges = try SharedChanges(executor: self) }
-        // last, because it lets `OpenFile` find the store, which could then close this on another thread
-        file?.store = store
+        guard writesToFile else { return }
+        sharedChanges = try SharedChanges(executor: self)
     }
     
     func willCommit() throws(SQLiteError) {

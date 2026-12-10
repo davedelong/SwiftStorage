@@ -27,7 +27,7 @@ private final class OtherProcess {
     init(_ url: URL, like store: Store) async throws {
         self.schema = await store.schema
         self.connection = try Connection(location: .file(url))
-        try connection.setOwner(store)
+        try connection.shareChanges()
         self.notice = ChangeNotice(try #require(await store.noticeName))
         notice.listen { }
     }
@@ -44,7 +44,7 @@ private final class OtherProcess {
 }
 
 extension Store {
-    fileprivate var noticeName: String? { connection.file?.noticeName }
+    fileprivate var noticeName: String? { file?.noticeName }
     fileprivate var version: Int { notifier.version }
     fileprivate func tables(changedSince version: Int) -> Set<Name<Table>> { notifier.tables(changedSince: version) }
 }
@@ -292,18 +292,17 @@ struct SharedChangesTests {
 
     @Test
     func onlyConnectionsThatWriteToFilesShareChanges() throws {
-        let store = try Store(storing: SharedNote.self, location: .memory)
         let memory = try Connection(location: .memory)
-        try memory.setOwner(store)
+        try memory.shareChanges()
         #expect(memory.sharedChanges == nil)
 
         let writer = try Connection(location: .file(file))
         #expect(writer.sharedChanges == nil)
-        try writer.setOwner(store)
+        try writer.shareChanges()
         #expect(writer.sharedChanges != nil)
 
         let reader = try Connection(location: .file(file), readOnly: true)
-        try reader.setOwner(store)
+        try reader.shareChanges()
         #expect(reader.sharedChanges == nil)
     }
 
