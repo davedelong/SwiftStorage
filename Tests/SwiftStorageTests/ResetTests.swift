@@ -69,6 +69,15 @@ struct ResetTests {
     }
 
     @Test
+    func anIncompatibleFileDoesNotShareChanges() throws {
+        try seed(incompatible)
+        #expect(throws: StoreError.self) { try Store(storing: ResetThing.self, location: .file(file)) }
+        // `tables()` leaves this one out
+        let query = "SELECT name FROM sqlite_schema WHERE name = 'SwiftStorage_changes'"
+        #expect(try Connection(location: .file(file)).query(query).isEmpty)
+    }
+
+    @Test
     func anIncompatibleFileIsReset() async throws {
         try seed(incompatible)
         #expect(exists("-wal") || exists())

@@ -27,7 +27,7 @@ private final class OtherProcess {
     init(_ url: URL, like store: Store) async throws {
         self.schema = await store.schema
         self.connection = try Connection(location: .file(url))
-        try connection.shareChanges()
+        try connection.setOwner(store)
         self.notice = ChangeNotice(try #require(await store.noticeName))
         notice.listen { }
     }
@@ -292,18 +292,30 @@ struct SharedChangesTests {
 
     @Test
     func onlyConnectionsThatWriteToFilesShareChanges() throws {
+        let store = try Store(storing: SharedNote.self, location: .memory)
         let memory = try Connection(location: .memory)
-        try memory.shareChanges()
+        try memory.setOwner(store)
         #expect(memory.sharedChanges == nil)
 
         let writer = try Connection(location: .file(file))
         #expect(writer.sharedChanges == nil)
-        try writer.shareChanges()
+        try writer.setOwner(store)
         #expect(writer.sharedChanges != nil)
 
         let reader = try Connection(location: .file(file), readOnly: true)
-        try reader.shareChanges()
+        try reader.setOwner(store)
         #expect(reader.sharedChanges == nil)
+    }
+
+    @Test
+    func openingThrowsIfChangesCannotBeShared() async throws {
+        // not the columns it needs
+        try Connection(location: .file(file)).execute("CREATE TABLE SwiftStorage_changes (other)")
+        #expect(throws: StoreError.self) { try Store(storing: SharedNote.self, location: .file(file)) }
+
+        // and it doesn't still have the file open
+        try await Store.destroy(at: .file(file))
+        _ = try await store()
     }
 
     @Test

@@ -447,7 +447,7 @@ private final class OtherProcess {
     init(_ url: URL, like store: Store) async throws {
         self.schema = await store.schema
         self.connection = try Connection(location: .file(url))
-        try connection.shareChanges()
+        try connection.setOwner(store)
         self.notice = ChangeNotice(try #require(await store.requestNoticeName))
         notice.listen { }
     }

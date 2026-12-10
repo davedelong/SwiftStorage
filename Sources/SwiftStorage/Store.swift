@@ -122,7 +122,6 @@ public actor Store {
                 self.readers = nil
             }
             
-            try connection.shareChanges()
             let notifier = StoreChangeNotifier(noticeName: connection.file?.noticeName, location: location, hooks: hooks)
             self.notifier = notifier
             connection.onCommit = { [unowned connection] tables in notifier.didCommit(tables, connection) }
@@ -130,7 +129,11 @@ public actor Store {
             throw .init(error)
         }
         
-        connection.file?.store = self
+        do {
+            try connection.setOwner(self)
+        } catch {
+            throw .init(error)
+        }
         notifier.start { [weak self] in await self?.findOtherChanges() }
     }
 

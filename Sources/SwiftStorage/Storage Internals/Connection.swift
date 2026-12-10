@@ -84,7 +84,7 @@ internal final class Connection: SQLExecutor {
     /// Whether it can write to a file, which other processes could be using too.
     private let writesToFile: Bool
     
-    /// What other processes change; nil until `shareChanges()`, or if it's not sharing any.
+    /// What other processes change; nil until a store owns it, or if no other process can use its database.
     private(set) var sharedChanges: SharedChanges?
     
     /// Called after each commit, with the tables it changed, along with any that another process had. It may use the connection.
@@ -303,13 +303,14 @@ internal final class Connection: SQLExecutor {
         }, context)
     }
     
-    /// Starts sharing changes to the database with the other processes that can use it, if any can.
+    /// Called by the store that's going to use it, once the database has been migrated. If this throws, the store doesn't own it.
     ///
-    /// It's separate from `init` because it adds a table, and a file that can't be migrated has to be left as it was.
-    func shareChanges() throws(SQLiteError) {
+    /// The store isn't given to `init` because being owned can add a table, and a file that can't be migrated has to be left as it was.
+    func setOwner(_ store: Store) throws(SQLiteError) {
         // nothing else can use a database in memory, and one that's only read has another connection that does this
-        guard writesToFile else { return }
-        sharedChanges = try SharedChanges(executor: self)
+        if writesToFile { sharedChanges = try SharedChanges(executor: self) }
+        // last, because it lets `OpenFile` find the store, which could then close this on another thread
+        file?.store = store
     }
     
     func willCommit() throws(SQLiteError) {
