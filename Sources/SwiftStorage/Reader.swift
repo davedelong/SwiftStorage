@@ -5,6 +5,8 @@
 //  Created by Dave DeLong on 12/9/26.
 //
 
+import SQLiteSyntax
+
 extension Store {
 
     /// Fetches several things at once, all from the same moment, as nothing changes in between.
@@ -21,6 +23,28 @@ extension Store {
     /// An error that `body` throws is thrown as a `StoreError`: if it isn't one already, it's in `StoreError.unknown`.
     nonisolated public func read<R>(_ body: @Sendable (borrowing Reader) throws -> sending R) async throws(StoreError) -> sending R {
         try await readOperations { try body(Reader(operations: $0)) }
+    }
+
+    /// Runs `body` as `read(_:)` does, and finds the tables that what it fetched depends on, even if it fails.
+    nonisolated internal func readRecordingTables<R>(_ body: @Sendable (borrowing Reader) throws -> sending R) async
+        -> sending (result: Result<R, StoreError>, tables: Set<Name<Table>>) {
+        let cache = tablesReadCache
+        do {
+            return try await readOperations { operations in
+                let recorder = TableRecorder(cache: cache)
+                let result: Result<R, StoreError>
+                do {
+                    result = .success(try body(Reader(operations: operations, recorder: recorder)))
+                } catch {
+                    result = .failure(StoreError(error))
+                }
+                // `body`'s result is `sending`, so it's not part of the store
+                nonisolated(unsafe) let recorded = (result, recorder.tables)
+                return recorded
+            }
+        } catch {
+            return (.failure(error), [])
+        }
     }
 
     /// Fetches what each `Fetch` asks for, all from the same moment, and puts them together with `merge`.
@@ -62,9 +86,19 @@ extension Store {
     public struct Reader: ~Copyable {
 
         internal let operations: StoreOperations
+        /// Collects the tables that what it fetches depends on, when they're wanted.
+        private let recorder: TableRecorder?
 
-        internal init(operations: StoreOperations) {
+        internal init(operations: StoreOperations, recorder: TableRecorder? = nil) {
             self.operations = operations
+            self.recorder = recorder
+        }
+
+        /// Fetches what `fetch` asks for, after recording what that reads if it's wanted.
+        fileprivate func read<T, R>(_ fetch: Fetch<T>, values: Bool, _ body: (StoreOperations) throws -> R) throws(StoreError) -> R {
+            // recorded first, so that a fetch that fails is tried again when something it depends on changes
+            try recorder?.record(fetch, values: values, using: operations)
+            return try read(body)
         }
 
         fileprivate func read<R>(_ body: (StoreOperations) throws -> R) throws(StoreError) -> R {
@@ -82,26 +116,27 @@ extension Store.Reader: StoreReader {
 
     public func fetch<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending Array<T> {
         // see Store.fetchAll: freshly built values share nothing with the store
-        nonisolated(unsafe) let fetched = try read { try $0.fetch(fetch) }
+        nonisolated(unsafe) let fetched = try read(fetch, values: true) { try $0.fetch(fetch) }
         return fetched
     }
 
     public func fetch<T: Identifiable>(_ type: T.Type = T.self, ids: some Sequence<T.ID>) throws(StoreError) -> sending Array<T> {
+        recorder?.record(valuesOf: type, in: operations.schema)
         nonisolated(unsafe) let fetched = try read { try $0.fetch(type, ids: $0.schema.storedIDs(ids, of: type)) }
         return fetched
     }
 
     public func first<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending T? {
-        nonisolated(unsafe) let first = try read { try $0.first(fetch) }
+        nonisolated(unsafe) let first = try read(fetch, values: true) { try $0.first(fetch) }
         return first
     }
 
     public func count<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
-        try read { try $0.count(fetch) }
+        try read(fetch, values: false) { try $0.count(fetch) }
     }
 
     public func exists<T>(_ fetch: Fetch<T>) throws(StoreError) -> Bool {
-        try read { try $0.exists(fetch) }
+        try read(fetch, values: false) { try $0.exists(fetch) }
     }
 
 }

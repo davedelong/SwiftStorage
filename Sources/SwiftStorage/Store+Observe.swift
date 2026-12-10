@@ -108,7 +108,7 @@ extension Store {
     private nonisolated func prepare<T>(_ fetch: Fetch<T>) async throws(StoreError) -> PreparedLiveQuery {
         let type = TypeDescriptor.for(T.self)
         let select = try idSelect(fetch)
-        let tables = try await readOperations { try $0.executor.tablesRead(by: select.sql) }.union(schema.tables(holding: type))
+        let tables = try await readOperations { [tablesReadCache] in try tablesReadCache.tables(readBy: select.sql, using: $0.executor) }.union(schema.tables(holding: type))
         return PreparedLiveQuery(type: type, sql: select.sql, bindings: select.bindings, tables: tables)
     }
 

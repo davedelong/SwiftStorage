@@ -65,6 +65,8 @@ public actor Store {
         var oldResultsDelay = Duration.seconds(1)
     }
     nonisolated internal let liveOptions = Mutex(LiveOptions())
+    /// The tables that statements the store has run read.
+    nonisolated internal let tablesReadCache = TablesReadCache()
     
     private let migrator: any StoreMigrator
     
