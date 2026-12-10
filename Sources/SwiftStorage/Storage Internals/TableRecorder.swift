@@ -14,12 +14,12 @@ internal final class TablesReadCache: Sendable {
     // the same filter always makes the same SQL, but ones with lists of values make SQL for each length of list
     private static let limit = 256
 
-    private let tables = Mutex(Dictionary<String, Set<Name<Table>>>())
+    private let tables = Mutex(Dictionary<SQL, Set<Name<Table>>>())
 
     /// How many statements' tables are kept.
     var count: Int { tables.withLock { $0.count } }
 
-    func tables(readBy sql: String, using executor: any SQLExecutor) throws(SQLiteError) -> Set<Name<Table>> {
+    func tables(readBy sql: SQL, using executor: any SQLExecutor) throws(SQLiteError) -> Set<Name<Table>> {
         if let known = tables.withLock({ $0[sql] }) { return known }
         let read = try executor.tablesRead(by: sql)
         tables.withLock { cached in

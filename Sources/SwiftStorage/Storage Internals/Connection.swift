@@ -315,57 +315,53 @@ internal final class Connection: SQLExecutor {
     
 }
 
-extension SQLExecutor {
-    
-    func withStatement<T>(_ sql: String, perform: (OpaquePointer, OpaquePointer) throws -> T) throws(SQLiteError) -> T {
-        return try withHandle { handle in
-            var prepared: OpaquePointer?
-            // the error is thrown, so SQLite doesn't need to log it too (versions that don't know the flag ignore it)
-            let rc = sqlite3_prepare_v3(handle, sql, -1, UInt32(SQLITE_PREPARE_DONT_LOG), &prepared, nil)
-            guard rc == SQLITE_OK, let statement = prepared else {
-                throw SQLiteError(code: rc, message: nil, handle: handle)
-            }
-            defer { sqlite3_finalize(statement) }
-            return try perform(handle, statement)
-        }
-    }
-    
-    /// The SQL for `statement`, for the linked SQLite.
-    func sql(for statement: some Syntax) throws(SQLiteError) -> String {
+/// A statement's SQL, as SQLiteSyntax built it. It's the only SQL an executor runs.
+///
+/// Building it is the slow part, so it can be kept and run again.
+internal struct SQL: Hashable, Sendable, CustomStringConvertible {
+
+    fileprivate let text: String
+
+    init(_ statement: some Syntax) throws(SQLiteError) {
         do {
-            return try statement.sql()
+            text = try statement.sql()
         } catch {
             throw SQLiteError(code: SQLITE_ERROR, message: "\(error)", handle: nil)
         }
     }
+
+    var description: String { text }
+}
+
+extension SQLExecutor {
     
     /// Executes a statement that produces no results.
     func execute(_ statement: some Syntax) throws(SQLiteError) {
-        try execute(try sql(for: statement))
+        try execute(try SQL(statement))
+    }
+    
+    func execute(_ sql: SQL) throws(SQLiteError) {
+        try execute(text: sql.text)
     }
     
     /// Runs a single statement with `bindings` as its parameters, returning every row it produces.
     @discardableResult
     func query(_ statement: some Syntax, _ bindings: Array<SQLiteValue> = []) throws(SQLiteError) -> Array<Array<SQLiteValue>> {
-        try query(try sql(for: statement), bindings)
+        try query(try SQL(statement), bindings)
+    }
+    
+    @discardableResult
+    func query(_ sql: SQL, _ bindings: Array<SQLiteValue> = []) throws(SQLiteError) -> Array<Array<SQLiteValue>> {
+        try query(text: sql.text, bindings)
     }
     
     /// Runs a single statement that produces no rows, once with each of `bindings`.
     func query(_ statement: some Syntax, each bindings: Array<Array<SQLiteValue>>) throws(SQLiteError) {
-        try query(try sql(for: statement), each: bindings)
+        try query(try SQL(statement), each: bindings)
     }
     
-    /// Executes one or more SQL statements that produce no results. The SQL must come from SQLiteSyntax.
-    func execute(_ sql: String) throws(SQLiteError) {
-        try withHandle { handle in
-            var errorMessage: UnsafeMutablePointer<CChar>?
-            let rc = sqlite3_exec(handle, sql, nil, nil, &errorMessage)
-            guard rc == SQLITE_OK else {
-                let message = errorMessage.map { String(cString: $0) }
-                sqlite3_free(errorMessage)
-                throw SQLiteError(code: rc, message: message, handle: handle)
-            }
-        }
+    func query(_ sql: SQL, each bindings: Array<Array<SQLiteValue>>) throws(SQLiteError) {
+        try query(text: sql.text, each: bindings)
     }
     
     /// Runs `body` inside a transaction, committing if it succeeds and rolling back if it throws.
@@ -403,9 +399,36 @@ extension SQLExecutor {
         }
     }
 
-    /// Runs a single statement with `bindings` as its parameters, returning every row it produces. The SQL must come from SQLiteSyntax.
-    @discardableResult
-    func query(_ sql: String, _ bindings: Array<SQLiteValue> = []) throws(SQLiteError) -> Array<Array<SQLiteValue>> {
+    // MARK: - SQL text
+    
+    // Only for SQL that SQLiteSyntax built, which is why these are private.
+    
+    private func withStatement<T>(_ sql: String, perform: (OpaquePointer, OpaquePointer) throws -> T) throws(SQLiteError) -> T {
+        return try withHandle { handle in
+            var prepared: OpaquePointer?
+            // the error is thrown, so SQLite doesn't need to log it too (versions that don't know the flag ignore it)
+            let rc = sqlite3_prepare_v3(handle, sql, -1, UInt32(SQLITE_PREPARE_DONT_LOG), &prepared, nil)
+            guard rc == SQLITE_OK, let statement = prepared else {
+                throw SQLiteError(code: rc, message: nil, handle: handle)
+            }
+            defer { sqlite3_finalize(statement) }
+            return try perform(handle, statement)
+        }
+    }
+    
+    private func execute(text sql: String) throws(SQLiteError) {
+        try withHandle { handle in
+            var errorMessage: UnsafeMutablePointer<CChar>?
+            let rc = sqlite3_exec(handle, sql, nil, nil, &errorMessage)
+            guard rc == SQLITE_OK else {
+                let message = errorMessage.map { String(cString: $0) }
+                sqlite3_free(errorMessage)
+                throw SQLiteError(code: rc, message: message, handle: handle)
+            }
+        }
+    }
+    
+    private func query(text sql: String, _ bindings: Array<SQLiteValue>) throws(SQLiteError) -> Array<Array<SQLiteValue>> {
         return try withStatement(sql) { handle, statement in
             var rc = SQLITE_OK
             for (offset, value) in bindings.enumerated() {
@@ -425,8 +448,7 @@ extension SQLExecutor {
         }
     }
 
-    /// Runs a single statement that produces no rows, once with each of `bindings`. The SQL must come from SQLiteSyntax.
-    func query(_ sql: String, each bindings: Array<Array<SQLiteValue>>) throws(SQLiteError) {
+    private func query(text sql: String, each bindings: Array<Array<SQLiteValue>>) throws(SQLiteError) {
         try withStatement(sql) { handle, statement in
             for values in bindings {
                 for (offset, value) in values.enumerated() {
@@ -440,6 +462,36 @@ extension SQLExecutor {
         }
     }
 
+    // MARK: - What a query depends on
+
+    /// The tables that running `statement` would read, including ones it only uses in joins and subqueries.
+    func tablesRead(by statement: some Syntax) throws(SQLiteError) -> Set<Name<Table>> {
+        try tablesRead(by: try SQL(statement))
+    }
+
+    func tablesRead(by sql: SQL) throws(SQLiteError) -> Set<Name<Table>> {
+        let reads = TablesRead()
+        try withHandle { handle in
+            // SQLite asks for permission to read each column as it prepares a statement
+            sqlite3_set_authorizer(handle, { context, action, table, _, _, _ in
+                if action == SQLITE_READ, let context, let table {
+                    let name = Name<Table>(String(cString: table))
+                    let readContent = Unmanaged<TablesRead>.fromOpaque(context).takeUnretainedValue()
+                    readContent.tables.insert(name)
+                }
+                return SQLITE_OK
+            }, Unmanaged.passUnretained(reads).toOpaque())
+            defer { sqlite3_set_authorizer(handle, nil, nil) }
+
+            var statement: OpaquePointer?
+            // the error is thrown, so SQLite does not need to log it too
+            let rc = sqlite3_prepare_v3(handle, sql.text, -1, UInt32(SQLITE_PREPARE_DONT_LOG), &statement, nil)
+            sqlite3_finalize(statement)
+            guard rc == SQLITE_OK else { throw SQLiteError(code: rc, message: nil, handle: handle) }
+        }
+        return withExtendedLifetime(reads) { reads.tables }
+    }
+    
     /// The `CREATE TABLE` text of each table in the database, keyed by lowercased table name.
     /// SQLite's internal tables (like `sqlite_sequence`) are excluded, and so is the one that isn't for storing values.
     var tableDefinitions: Dictionary<Name<Table>, String> {
@@ -458,4 +510,8 @@ extension SQLExecutor {
     private func rows(_ statement: some Syntax) throws(SQLiteError) -> Array<Array<String?>> {
         try query(statement).map { $0.map(\.string) }
     }
+}
+
+private final class TablesRead {
+    var tables = Set<Name<Table>>()
 }

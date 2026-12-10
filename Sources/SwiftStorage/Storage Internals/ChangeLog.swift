@@ -86,39 +86,6 @@ internal final class ChangeLog: Sendable {
     }
 }
 
-// MARK: - What a query depends on
-
-extension SQLExecutor {
-
-    /// The tables that running `sql` would read, including ones it only uses in joins and subqueries.
-    func tablesRead(by sql: String) throws(SQLiteError) -> Set<Name<Table>> {
-        let reads = TablesRead()
-        try withHandle { handle in
-            // SQLite asks for permission to read each column as it prepares a statement
-            sqlite3_set_authorizer(handle, { context, action, table, _, _, _ in
-                if action == SQLITE_READ, let context, let table {
-                    let name = Name<Table>(String(cString: table))
-                    let readContent = Unmanaged<TablesRead>.fromOpaque(context).takeUnretainedValue()
-                    readContent.tables.insert(name)
-                }
-                return SQLITE_OK
-            }, Unmanaged.passUnretained(reads).toOpaque())
-            defer { sqlite3_set_authorizer(handle, nil, nil) }
-
-            var statement: OpaquePointer?
-            // the error is thrown, so SQLite does not need to log it too
-            let rc = sqlite3_prepare_v3(handle, sql, -1, UInt32(SQLITE_PREPARE_DONT_LOG), &statement, nil)
-            sqlite3_finalize(statement)
-            guard rc == SQLITE_OK else { throw SQLiteError(code: rc, message: nil, handle: handle) }
-        }
-        return withExtendedLifetime(reads) { reads.tables }
-    }
-}
-
-private final class TablesRead {
-    var tables = Set<Name<Table>>()
-}
-
 extension Schema {
 
     /// The tables holding values of `type`: its own, its relationships' and collections', and those of every type it refers to.

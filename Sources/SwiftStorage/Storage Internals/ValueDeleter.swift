@@ -51,7 +51,7 @@ internal struct ValueDeleter {
                 let batch = Array(ids[start ..< min(start + limit, ids.count)])
                 let delete = DeleteStatement(qualifiedTableName: QualifiedTableName(tableName: table.tableName),
                                              where: .columns(columns, areOneOf: batch.count))
-                try executor.query(try delete.sql(), batch.flatMap(\.columns))
+                try executor.query(delete, batch.flatMap(\.columns))
             }
         }
         try checkRequiredRelationships(using: executor)

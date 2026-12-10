@@ -103,7 +103,7 @@ struct IndexTests {
 
     private func plan<T>(_ filter: SwiftStorage.Filter<T>, in store: Store) async throws -> Array<String> {
         let select = try store.idSelect(Query(matching: filter))
-        return try await store.rows("EXPLAIN QUERY PLAN " + select.sql, select.bindings).compactMap { $0.last?.string }
+        return try await store.rows("EXPLAIN QUERY PLAN " + select.sql.description, select.bindings).compactMap { $0.last?.string }
     }
 
     /// Whether only the table being fetched from is read all the way through.

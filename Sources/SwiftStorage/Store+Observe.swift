@@ -226,7 +226,7 @@ internal final class LiveQueryRunner<T>: @unchecked Sendable {
 /// A live query that's ready to run.
 internal struct PreparedLiveQuery: Sendable {
     let type: TypeDescriptor
-    let sql: String
+    let sql: SQL
     let bindings: Array<SQLiteValue>
     /// The tables that affect its results.
     let tables: Set<Name<Table>>

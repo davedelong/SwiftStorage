@@ -39,7 +39,7 @@ extension StoreOperations {
 extension Schema {
 
     /// Selects the id of each value on a page, followed by its position.
-    fileprivate func pageSelect<T>(_ query: Query<T>, after position: QueryPosition?, count: Int) throws -> (sql: String, bindings: Array<SQLiteValue>) {
+    fileprivate func pageSelect<T>(_ query: Query<T>, after position: QueryPosition?, count: Int) throws -> (sql: SQL, bindings: Array<SQLiteValue>) {
         guard let table = directTable(for: TypeDescriptor.for(T.self).id) else { throw StoreError.typeNotPartOfSchema(T.self) }
         let compiled = try FilterCompiler.compile(query.filter, sort: query.sort, schema: self)
         var bindings = compiled.bindings
@@ -67,7 +67,7 @@ extension Schema {
         select.orderBy = OrderBy(terms: List(compiled.orderBy + [OrderingTerm(expression: rowid)]))
         let offset = position == nil ? query.offset : 0
         select.limit = Limit(limit: bind(.integer(Int64(count))), offset: offset > 0 ? .offset(bind(.integer(Int64(offset)))) : nil)
-        return (try select.sql(), bindings)
+        return (try SQL(select), bindings)
     }
 }
 

@@ -6,8 +6,7 @@
 //
 
 import Foundation
-import struct SQLiteSyntax.Name
-import enum SQLiteSyntax.Table
+import SQLiteSyntax
 import Synchronization
 import Testing
 @testable import SwiftStorage

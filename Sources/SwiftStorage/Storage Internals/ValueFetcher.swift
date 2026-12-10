@@ -139,13 +139,13 @@ internal struct ValueFetcher {
     }
 
     private func select(_ columns: Array<Name<Column>>, from table: StoredTable, where condition: Expression?,
-                        orderBy: Array<Name<Column>>) throws -> String {
+                        orderBy: Array<Name<Column>>) throws -> SQL {
         var select = Select.star(from: table.tableName)
         select.resultColumns = List(columns.map { ResultColumn.expression(expression: .columnName(nil, nil, $0)) })
         select.where = condition
         if orderBy.isEmpty == false {
             select.orderBy = OrderBy(terms: List(orderBy.map { OrderingTerm(expression: .columnName(nil, nil, $0)) }))
         }
-        return try select.sql()
+        return try SQL(select)
     }
 }

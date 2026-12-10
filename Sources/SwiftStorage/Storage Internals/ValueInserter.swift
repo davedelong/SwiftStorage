@@ -87,7 +87,7 @@ internal struct ValueInserter {
     private var pending = Dictionary<StoredTable.Kind, PendingRows>()
     /// Tables in the order they were first reached, so the writes are deterministic.
     private var tableOrder = Array<StoredTable.Kind>()
-    private var sql = Dictionary<StatementKey, String>()
+    private var sql = Dictionary<StatementKey, SQL>()
     private var multiValueTables = Dictionary<ObjectIdentifier, Array<StoredTable>>()
 
     init(schema: Schema, executor: any SQLExecutor) {
@@ -480,11 +480,11 @@ internal struct ValueInserter {
         return converted
     }
 
-    private mutating func statement(_ key: StatementKey, _ syntax: @autoclosure () -> some Syntax) throws -> String {
+    private mutating func statement(_ key: StatementKey, _ syntax: @autoclosure () -> some Syntax) throws -> SQL {
         if let cached = sql[key] { return cached }
-        let text = try syntax().sql()
-        sql[key] = text
-        return text
+        let built = try SQL(syntax())
+        sql[key] = built
+        return built
     }
 }
 

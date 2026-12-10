@@ -6,9 +6,7 @@
 //
 
 import Foundation
-import struct SQLiteSyntax.Name
-import enum SQLiteSyntax.Table
-import struct SQLiteSyntax.SelectStatement
+import SQLiteSyntax
 import Testing
 @testable import SwiftStorage
 
@@ -34,7 +32,7 @@ extension Store {
         return (changes.tables(changedSince: version), changes.version - version)
     }
 
-    func tablesRead<T>(_ filter: Filter<T>, sort: Array<Sort<T>> = []) throws -> Set<Name<Table>> {
+    func tablesRead<T>(_ filter: SwiftStorage.Filter<T>, sort: Array<Sort<T>> = []) throws -> Set<Name<Table>> {
         try connection.tablesRead(by: idSelect(Query(matching: filter, sort: sort)).sql)
     }
 }
@@ -297,7 +295,7 @@ struct ChangeLogTests {
     @Test
     func tablesAFilterReads() async throws {
         let store = try store()
-        func tables(_ build: (Projection<ChangeBook, ChangeBook>) -> Filter<ChangeBook>) async throws -> Set<Name<Table>> {
+        func tables(_ build: (Projection<ChangeBook, ChangeBook>) -> SwiftStorage.Filter<ChangeBook>) async throws -> Set<Name<Table>> {
             let filter = Filter(build)
             return try await store.tablesRead(filter)
         }
@@ -324,7 +322,7 @@ struct ChangeLogTests {
     @Test
     func invalidSQLHasNoTables() throws {
         let connection = try Connection(location: .memory)
-        #expect(throws: SQLiteError.self) { try connection.tablesRead(by: "SELECT * FROM nowhere") }
+        #expect(throws: SQLiteError.self) { try connection.tablesRead(by: SelectStatement.star(from: "nowhere")) }
         // and the connection still works
         #expect(try connection.query("SELECT 1") == [[.integer(1)]])
     }

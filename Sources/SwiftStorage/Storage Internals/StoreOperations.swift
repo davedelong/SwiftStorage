@@ -46,7 +46,7 @@ internal struct StoreOperations {
         let compiled = try FilterCompiler.compile(filter, schema: schema)
         let select = Select(selectCore: .select(resultColumns: [.expression(expression: .function("count", .star, nil, nil))],
                                                 source: .from(from: compiled.from, where: compiled.condition)))
-        guard case .integer(let count)? = try executor.query(try select.sql(), compiled.bindings).first?.first else { return 0 }
+        guard case .integer(let count)? = try executor.query(select, compiled.bindings).first?.first else { return 0 }
         return Int(count)
     }
 
@@ -60,7 +60,7 @@ internal struct StoreOperations {
         var select = Select(selectCore: .select(resultColumns: [.expression(expression: .literalValue(.integer(1)))],
                                                 source: .from(from: compiled.from, where: compiled.condition)))
         select.limit = Limit(limit: .literalValue(.integer(1)))
-        return try executor.query(try select.sql(), compiled.bindings).isEmpty == false
+        return try executor.query(select, compiled.bindings).isEmpty == false
     }
 
     func exists<T>(_ query: Query<T>) throws -> Bool {
@@ -149,7 +149,7 @@ internal struct StoreOperations {
 extension Schema {
 
     /// Selects the ids of the values that `query` asks for.
-    internal func idSelect<T>(_ query: Query<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
+    internal func idSelect<T>(_ query: Query<T>) throws(StoreError) -> (sql: SQL, bindings: Array<SQLiteValue>) {
         guard let table = directTable(for: TypeDescriptor.for(T.self).id) else { throw .typeNotPartOfSchema(T.self) }
         let compiled = try FilterCompiler.compile(query.filter, sort: query.sort, schema: self)
         var bindings = compiled.bindings
@@ -167,7 +167,7 @@ extension Schema {
             select.limit = Limit(limit: bind(query.limit ?? -1), offset: query.offset > 0 ? .offset(bind(query.offset)) : nil)
         }
         do {
-            return (try select.sql(), bindings)
+            return (try SQL(select), bindings)
         } catch {
             throw .init(error)
         }

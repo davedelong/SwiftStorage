@@ -35,9 +35,9 @@ struct DefaultMigrator: StoreMigrator {
             // convert the changes to SQL before attempting to execute any
             // this will catch any version requirement mismatches
             var statements = try migrations.flatMap { try $0.statements() }
-            statements += try schema.storedTables.compactMap(\.index).map { try $0.sql() }
+            statements += try schema.storedTables.compactMap(\.index).map { try SQL($0) }
             // after every table, since a trigger can name any of them
-            statements += try schema.storedTables.compactMap(\.cleanup).map { try $0.sql() }
+            statements += try schema.storedTables.compactMap(\.cleanup).map { try SQL($0) }
             try statements.forEach { try connection.execute($0) }
             
             for migration in migrations where migration.needsRebuild {
@@ -88,9 +88,9 @@ private struct TableMigration {
         }
     }
     
-    func statements() throws -> Array<String> {
-        guard let existing else { return [try table.create.sql()] }
-        guard needsRebuild else { return try alterations.map { try $0.sql() } }
+    func statements() throws -> Array<SQL> {
+        guard let existing else { return [try SQL(table.create)] }
+        guard needsRebuild else { return try alterations.map { try SQL($0) } }
         
         let temporary = Name<Table>("SwiftStorage_rebuilding")
         var create = table.create
@@ -104,11 +104,11 @@ private struct TableMigration {
         let copy = InsertStatement(action: .insert(), tableName: temporary, columnNameList: ColumnNameList(columnNames: List(columns)),
                                    source: .rows(values: .selectStatement(Select.columns(columns, from: table.tableName))))
         return [
-            try create.sql(),
-            try copy.sql(),
+            try SQL(create),
+            try SQL(copy),
             // along with its index and trigger, which are created again after this
-            try DropTableStatement(tableName: table.tableName).sql(),
-            try AlterTableStatement(tableName: temporary, action: .rename(.table(table.tableName))).sql(),
+            try SQL(DropTableStatement(tableName: table.tableName)),
+            try SQL(AlterTableStatement(tableName: temporary, action: .rename(.table(table.tableName)))),
         ]
     }
 }

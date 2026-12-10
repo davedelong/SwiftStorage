@@ -283,21 +283,4 @@ public actor Store {
     nonisolated public func unregister(_ id: UUID) {
         hooks.unregister(id)
     }
-    
-    internal func execute(_ sql: String) throws(StoreError) {
-        do {
-            return try connection.execute(sql)
-        } catch {
-            throw .sqlite(error)
-        }
-    }
-
-    /// Every row `sql` produces. For tests and debugging.
-    internal func rows(_ sql: String, _ bindings: Array<SQLiteValue> = []) throws(StoreError) -> Array<Array<SQLiteValue>> {
-        do {
-            return try connection.query(sql, bindings)
-        } catch {
-            throw .sqlite(error)
-        }
-    }
 }

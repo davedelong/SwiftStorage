@@ -6,7 +6,7 @@
 //
 
 import Foundation
-import enum SQLiteSyntax.Expression
+import SQLiteSyntax
 import Observation
 import Synchronization
 import Testing

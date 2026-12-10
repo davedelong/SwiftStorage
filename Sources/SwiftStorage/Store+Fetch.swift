@@ -182,7 +182,7 @@ extension Store {
     }
 
     /// Selects the ids of the values that `query` asks for.
-    nonisolated internal func idSelect<T>(_ query: Query<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
+    nonisolated internal func idSelect<T>(_ query: Query<T>) throws(StoreError) -> (sql: SQL, bindings: Array<SQLiteValue>) {
         try schema.idSelect(query)
     }
 
