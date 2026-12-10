@@ -453,18 +453,14 @@ internal struct ValueInserter {
         } else {
             // AUTOINCREMENT never reuses an id, even a deleted one, so start past both the highest row and the highest ever issued.
             // The save's transaction is IMMEDIATE, so no other connection can claim these before they're written.
-            let name = table.tableName.value
-            let highest = try executor.query("""
-                SELECT MAX(x) FROM (
-                    SELECT MAX(id) AS x FROM "\(name)"
-                    UNION ALL SELECT seq FROM sqlite_sequence WHERE name = ?
-                )
-                """, [.text(name)])
-            if case .integer(let last) = highest.first?.first {
-                id = last + 1
-            } else {
-                id = 1
-            }
+            var highest = Select.results([.maximum(.column("id"))], from: table.tableName)
+            let issued = Select.results([.column("seq")], from: "sqlite_sequence", where: Expression.column("name") == .boundValue)
+            highest.compounds = [SelectStatement.CompoundsElement(compoundOperator: .union(all: true), selectCore: issued.selectCore)]
+            let last = try executor.query(highest, [.text(table.tableName.value)]).compactMap { row -> Int64? in
+                guard case .integer(let value)? = row.first else { return nil }
+                return value
+            }.max()
+            id = last.map { $0 + 1 } ?? 1
         }
         nextID[table.kind] = id + 1
         return .integer(id)

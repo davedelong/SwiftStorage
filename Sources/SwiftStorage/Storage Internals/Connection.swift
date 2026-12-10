@@ -37,23 +37,18 @@ extension SQLExecutor {
     
     /// Sets a pragma, ignoring any row it produces.
     func pragma(_ name: String, set value: PragmaValue) throws(SQLiteError) {
-        let p = PragmaStatement(pragmaName: Name(value: name), value: .assignment(value))
         // `query` rather than `execute`: some (like `journal_mode`) return a row, and `query` doesn't log if the file isn't a database
-        try query(try sql(for: p))
+        try query(PragmaStatement(pragmaName: Name(value: name), value: .assignment(value)))
     }
     
     /// The pragma's current value; `.null` if it produces no row.
     func pragma(_ name: String) throws(SQLiteError) -> SQLiteValue {
-        let p = PragmaStatement(pragmaName: Name(value: name), value: nil)
-        return try query(try sql(for: p)).first?.first ?? .null
+        try query(PragmaStatement(pragmaName: Name(value: name), value: nil)).first?.first ?? .null
     }
     
-    private func sql(for statement: PragmaStatement) throws(SQLiteError) -> String {
-        do {
-            return try statement.sql()
-        } catch {
-            throw SQLiteError(code: SQLITE_ERROR, message: "\(error)", handle: nil)
-        }
+    /// Every row a pragma that takes an argument produces, such as `foreign_key_check`.
+    func pragma(_ name: String, _ argument: PragmaValue) throws(SQLiteError) -> Array<Array<SQLiteValue>> {
+        try query(PragmaStatement(pragmaName: Name(value: name), value: .call(argument)))
     }
 }
 
@@ -159,7 +154,7 @@ internal final class Connection: SQLExecutor {
         
         if readOnly {
             // a connection can't open a snapshot until it's read something, which is when it finds out the file uses WAL
-            try query("SELECT count(*) FROM sqlite_schema")
+            try query(Select.schemaCount)
             return
         }
         
@@ -335,7 +330,32 @@ extension SQLExecutor {
         }
     }
     
-    /// Executes one or more SQL statements that produce no results.
+    /// The SQL for `statement`, for the linked SQLite.
+    func sql(for statement: some Syntax) throws(SQLiteError) -> String {
+        do {
+            return try statement.sql()
+        } catch {
+            throw SQLiteError(code: SQLITE_ERROR, message: "\(error)", handle: nil)
+        }
+    }
+    
+    /// Executes a statement that produces no results.
+    func execute(_ statement: some Syntax) throws(SQLiteError) {
+        try execute(try sql(for: statement))
+    }
+    
+    /// Runs a single statement with `bindings` as its parameters, returning every row it produces.
+    @discardableResult
+    func query(_ statement: some Syntax, _ bindings: Array<SQLiteValue> = []) throws(SQLiteError) -> Array<Array<SQLiteValue>> {
+        try query(try sql(for: statement), bindings)
+    }
+    
+    /// Runs a single statement that produces no rows, once with each of `bindings`.
+    func query(_ statement: some Syntax, each bindings: Array<Array<SQLiteValue>>) throws(SQLiteError) {
+        try query(try sql(for: statement), each: bindings)
+    }
+    
+    /// Executes one or more SQL statements that produce no results. The SQL must come from SQLiteSyntax.
     func execute(_ sql: String) throws(SQLiteError) {
         try withHandle { handle in
             var errorMessage: UnsafeMutablePointer<CChar>?
@@ -352,14 +372,14 @@ extension SQLExecutor {
     ///
     /// `deferred` is for reads: it takes no lock until the first statement, so a read-only body never holds the write lock.
     func transaction<T>(deferred: Bool = false, _ body: (borrowing SQLExecutor) throws -> T) throws -> T {
-        try execute(deferred ? "BEGIN DEFERRED TRANSACTION" : "BEGIN IMMEDIATE TRANSACTION")
+        try execute(BeginStatement.transaction(deferred: deferred))
         do {
             let result = try body(self)
             try willCommit()
-            try execute("COMMIT TRANSACTION")
+            try execute(CommitStatement.transaction)
             return result
         } catch {
-            try? execute("ROLLBACK TRANSACTION")
+            try? execute(RollbackStatement.transaction)
             throw error
         }
     }
@@ -370,19 +390,20 @@ extension SQLExecutor {
         let isOpen = try withHandle { sqlite3_get_autocommit($0) == 0 }
         guard isOpen else { throw SQLiteError(code: SQLITE_ABORT, message: "the transaction was already rolled back", handle: nil) }
 
-        try execute("SAVEPOINT operation")
+        let name: Name<Savepoint> = "operation"
+        try execute(SavepointStatement(savepointName: name))
         do {
             let result = try body()
-            try execute("RELEASE SAVEPOINT operation")
+            try execute(ReleaseStatement.savepoint(name))
             return result
         } catch {
-            try? execute("ROLLBACK TO SAVEPOINT operation")
-            try? execute("RELEASE SAVEPOINT operation")
+            try? execute(RollbackStatement.to(name))
+            try? execute(ReleaseStatement.savepoint(name))
             throw error
         }
     }
 
-    /// Runs a single statement with `bindings` as its parameters, returning every row it produces.
+    /// Runs a single statement with `bindings` as its parameters, returning every row it produces. The SQL must come from SQLiteSyntax.
     @discardableResult
     func query(_ sql: String, _ bindings: Array<SQLiteValue> = []) throws(SQLiteError) -> Array<Array<SQLiteValue>> {
         return try withStatement(sql) { handle, statement in
@@ -404,7 +425,7 @@ extension SQLExecutor {
         }
     }
 
-    /// Runs a single statement that produces no rows, once with each of `bindings`.
+    /// Runs a single statement that produces no rows, once with each of `bindings`. The SQL must come from SQLiteSyntax.
     func query(_ sql: String, each bindings: Array<Array<SQLiteValue>>) throws(SQLiteError) {
         try withStatement(sql) { handle, statement in
             for values in bindings {
@@ -424,7 +445,8 @@ extension SQLExecutor {
     var tableDefinitions: Dictionary<Name<Table>, String> {
         get throws(SQLiteError) {
             var definitions = Dictionary<Name<Table>, String>()
-            for row in try rows("SELECT name, sql FROM sqlite_schema WHERE type = 'table'") {
+            let tables = Select.columns(["name", "sql"], from: "sqlite_schema", where: SQLiteSyntax.Expression.column("type") == "table")
+            for row in try rows(tables) {
                 guard let name = row[0], let sql = row[1], name.hasPrefix("sqlite_") == false, name != SharedChanges.tableName else { continue }
                 definitions[Name(name)] = sql
             }
@@ -432,8 +454,8 @@ extension SQLExecutor {
         }
     }
     
-    /// Every column of each row `sql` produces, as text (`nil` for NULL).
-    private func rows(_ sql: String) throws(SQLiteError) -> Array<Array<String?>> {
-        try query(sql).map { $0.map(\.string) }
+    /// Every column of each row `statement` produces, as text (`nil` for NULL).
+    private func rows(_ statement: some Syntax) throws(SQLiteError) -> Array<Array<String?>> {
+        try query(statement).map { $0.map(\.string) }
     }
 }

@@ -19,6 +19,7 @@ import notify
 internal final class SharedChanges {
 
     static let tableName = "SwiftStorage_changes"
+    private static var table: Name<Table> { Name(tableName) }
 
     private struct Found {
         var version: Int64
@@ -38,9 +39,13 @@ internal final class SharedChanges {
 
     init(tables: Set<Name<Table>>, executor: any SQLExecutor) throws(SQLiteError) {
         // rows of a table without rowids aren't reported as changes
-        try executor.execute("""
-            CREATE TABLE IF NOT EXISTS \(SharedChanges.tableName) (name TEXT NOT NULL PRIMARY KEY, version INTEGER NOT NULL) STRICT, WITHOUT ROWID
-            """)
+        var create = Table.Create(name: SharedChanges.table, ifNotExists: true)
+        create.columns = [
+            ColumnDefinition(name: "name", typeName: .text, constraints: [.notNull, .primaryKey]),
+            ColumnDefinition("version", type: .integer, canBeNull: false),
+        ]
+        create.options = [.strict, .withoutRowid]
+        try executor.execute(create)
         self.tables = tables
         // first, in case there's a change between the two
         self.dataVersion = try executor.dataVersion
@@ -49,7 +54,9 @@ internal final class SharedChanges {
     }
 
     private func rows(_ executor: any SQLExecutor) throws(SQLiteError) -> Array<(name: Name<Table>, version: Int64)> {
-        try executor.query("SELECT name, version FROM \(SharedChanges.tableName) WHERE version > ?", [.integer(version)]).compactMap { row in
+        let select = Select.columns(["name", "version"], from: SharedChanges.table,
+                                    where: SQLiteSyntax.Expression.column("version") > .boundValue)
+        return try executor.query(select, [.integer(version)]).compactMap { row in
             guard case .text(let name) = row[0], case .integer(let version) = row[1] else { return nil }
             return (Name(name), version)
         }
@@ -85,9 +92,20 @@ internal final class SharedChanges {
         // nothing else can be committed until this is, so this is everything up until then
         var found = try find(executor)
         found.version += 1
-        try executor.query("INSERT INTO \(SharedChanges.tableName) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET version = ?2",
-                           each: tables.sorted().map { [.text($0), .integer(found.version)] })
+        try executor.query(SharedChanges.recordChange, each: tables.sorted().map { [.text($0), .integer(found.version)] })
         pending = found
+    }
+
+    /// `INSERT INTO … VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET version = ?2`
+    private static var recordChange: InsertStatement {
+        let name = SQLiteSyntax.Expression.bindParameter(.nth(1))
+        let version = SQLiteSyntax.Expression.bindParameter(.nth(2))
+        let conflict = Upsert.ClausesElement.OnConflict(indexedColumns: [IndexedColumn(target: .columnName("name"))])
+        let update = Upsert.ClausesElement.Do.UpdateSetElement(target: .columnName("version"), expression: version)
+        let upsert: Upsert = [Upsert.ClausesElement(onConflict: conflict, do: .updateSet(updateSet: [update]))]
+        let row = SQLiteSyntax.Values.ValuesElement(expressions: [name, version])
+        return InsertStatement(action: .insert(), tableName: table,
+                               source: .rows(values: .values(SQLiteSyntax.Values(values: [row])), upsert: upsert))
     }
 
     /// Returns the tables that other processes had changed before that.

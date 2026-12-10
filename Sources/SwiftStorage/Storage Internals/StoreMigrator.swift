@@ -42,7 +42,7 @@ struct DefaultMigrator: StoreMigrator {
             
             for migration in migrations where migration.needsRebuild {
                 let name = migration.table.tableName
-                guard try connection.query("PRAGMA foreign_key_check(\(name.quoted))").isEmpty else {
+                guard try connection.pragma("foreign_key_check", .name(Name(value: name.value))).isEmpty else {
                     throw SQLiteError(code: SQLITE_CONSTRAINT, message: "\(name.value) refers to values that aren't stored", handle: nil)
                 }
             }
@@ -97,18 +97,18 @@ private struct TableMigration {
         create.tableName = temporary
         
         let kept = Set(existing.columns.map(\.name))
-        var columns = table.create.columns.filter { kept.contains($0.name) }.map(\.name.quoted)
+        var columns = table.create.columns.filter { kept.contains($0.name) }.map(\.name)
         // values are fetched in this order. It's the same as an integer primary key
         if table.hasIntegerKey == false { columns.insert("rowid", at: 0) }
-        let list = columns.joined(separator: ", ")
         
-        let name = table.tableName.quoted
+        let copy = InsertStatement(action: .insert(), tableName: temporary, columnNameList: ColumnNameList(columnNames: List(columns)),
+                                   source: .rows(values: .selectStatement(Select.columns(columns, from: table.tableName))))
         return [
             try create.sql(),
-            "INSERT INTO \(temporary.quoted) (\(list)) SELECT \(list) FROM \(name)",
+            try copy.sql(),
             // along with its index and trigger, which are created again after this
-            "DROP TABLE \(name)",
-            "ALTER TABLE \(temporary.quoted) RENAME TO \(name)",
+            try DropTableStatement(tableName: table.tableName).sql(),
+            try AlterTableStatement(tableName: temporary, action: .rename(.table(table.tableName))).sql(),
         ]
     }
 }
@@ -121,8 +121,8 @@ private struct TableContents {
     let existingTables: Dictionary<Name<Table>, String>
     let executor: any SQLExecutor
     
-    private func exists(_ name: Name<Table>, where condition: String = "true") throws -> Bool {
-        try executor.query("SELECT 1 FROM \(name.quoted) WHERE \(condition) LIMIT 1").isEmpty == false
+    private func exists(_ name: Name<Table>, where condition: Expression? = nil) throws -> Bool {
+        try executor.query(Select.anyRow(of: name, where: condition)).isEmpty == false
     }
     
     func allow(_ problem: TableIncompatibility) throws -> Bool {
@@ -131,7 +131,7 @@ private struct TableContents {
                 return try exists(table.tableName) == false
                 
             case .cannotAlterColumnNullability(let column):
-                if try exists(table.tableName, where: "\(column.name.quoted) IS NULL") { return false }
+                if try exists(table.tableName, where: .isNull(.column(column.name))) { return false }
                 return try table.requiredRelationship == nil || isMissingRelationships() == false
                 
             case .invalidColumnType(let name, let old, let new):
@@ -148,18 +148,19 @@ private struct TableContents {
                 // a negative bit pattern is a number larger than Int64.max
                 let lower = integerType?.isStoredAsBitPattern == true ? 0 : -limit
                 // larger than this, there are integers that can't be represented
-                return try exists(table.tableName, where: "\(name.quoted) NOT BETWEEN \(lower) AND \(limit)") == false
+                return try exists(table.tableName, where: .between(.column(name), negated: true, lower: .literalValue(.integer(lower)),
+                                                                upper: .literalValue(.integer(limit)))) == false
                 
             case .invalidIntegerType(let name, let old, let new):
                 guard let old = IntegerType(rawValue: old), let new = IntegerType(rawValue: new) else { return false }
                 // rebuilding the table records the new type, and it's stored the same way as the old one if it fits
-                guard let condition = old.valuesNotFitting(in: new, column: name.quoted) else { return true }
+                guard let condition = old.valuesNotFitting(in: new, column: name) else { return true }
                 return try exists(table.tableName, where: condition) == false
                 
             case .invalidFloatingPointType(let name, let old, let new):
                 guard let old = FloatingPointType(rawValue: old), let new = FloatingPointType(rawValue: new) else { return false }
                 // SQLite can't tell which doubles are exactly floats
-                return try old.fits(in: new) || exists(table.tableName, where: "\(name.quoted) IS NOT NULL") == false
+                return try old.fits(in: new) || exists(table.tableName, where: .notNull(.column(name))) == false
                 
             case .mismatchedTableConstraints(let existing, let expected):
                 // a relationship that's becoming optional, or that isn't anymore, does something else when its value is deleted
@@ -178,9 +179,9 @@ private struct TableContents {
                 for constraint in new.subtracting(old) {
                     guard let column = constraint.referenceColumn, let target = table.references.first(where: { $0.column == column })?.target,
                           let targetTable = schema.directTable(for: target.id) else { return false }
-                    let missing = existingTables[targetTable.tableName] == nil
-                        ? "\(column.quoted) IS NOT NULL"
-                        : "\(column.quoted) NOT IN (SELECT \"id\" FROM \(targetTable.tableName.quoted))"
+                    let missing: Expression = existingTables[targetTable.tableName] == nil
+                        ? .notNull(.column(column))
+                        : .columns([column], notIn: Select.columns(["id"], from: targetTable.tableName))
                     if try exists(table.tableName, where: missing) { return false }
                 }
                 return true
@@ -202,10 +203,8 @@ private struct TableContents {
               existingTables[owner.tableName] != nil else { return false }
         guard existingTables[table.tableName] != nil else { return try exists(owner.tableName) }
         
-        func list(_ columns: Array<Name<Column>>) -> String { columns.map(\.quoted).joined(separator: ", ") }
-        return try exists(owner.tableName, where: """
-            (\(list(owner.sqlNames("id")))) NOT IN (SELECT \(list(table.sqlNames("owner"))) FROM \(table.tableName.quoted))
-            """)
+        let owners = Select.columns(table.sqlNames("owner"), from: table.tableName)
+        return try exists(owner.tableName, where: .columns(owner.sqlNames("id"), notIn: owners))
     }
 }
 
@@ -255,8 +254,4 @@ extension TableConstraint {
         guard case .foreignKey(let columns, _) = constraint, columns.columnNames.count == 1 else { return nil }
         return columns.columnNames.first
     }
-}
-
-extension Name {
-    fileprivate var quoted: String { "\"\(value)\"" }
 }

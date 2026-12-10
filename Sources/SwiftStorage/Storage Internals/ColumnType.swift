@@ -130,7 +130,7 @@ internal enum IntegerType: String, CaseIterable, Hashable, Sendable {
 
     /// A condition on the column named `column`, holding values of this type, that's true of the ones that aren't values of `other`.
     /// `nil` if there can't be any.
-    func valuesNotFitting(in other: IntegerType, column: String) -> String? {
+    func valuesNotFitting(in other: IntegerType, column: Name<Column>) -> Expression? {
         if fits(in: other) { return nil }
         // what's stored, which is the same value in both if it's in both
         var lower = max(other.values.lowerBound, Int128(Int64.min))
@@ -138,10 +138,11 @@ internal enum IntegerType: String, CaseIterable, Hashable, Sendable {
         // a negative bit pattern is a value larger than Int64.max
         if isStoredAsBitPattern { lower = max(lower, 0) }
 
-        var conditions = Array<String>()
-        if lower > Int128(Int64.min) { conditions.append("\(column) < \(lower)") }
-        if upper < Int128(Int64.max) { conditions.append("\(column) > \(upper)") }
-        return conditions.isEmpty ? nil : conditions.joined(separator: " OR ")
+        var conditions = Array<Expression>()
+        if lower > Int128(Int64.min) { conditions.append(.column(column) < .literalValue(.integer(Int64(lower)))) }
+        if upper < Int128(Int64.max) { conditions.append(.column(column) > .literalValue(.integer(Int64(upper)))) }
+        guard let first = conditions.first else { return nil }
+        return conditions.dropFirst().reduce(first) { $0 || $1 }
     }
 }
 

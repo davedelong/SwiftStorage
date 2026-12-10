@@ -7,6 +7,7 @@
 
 import Foundation
 import SQLite3
+import SQLiteSyntax
 import Synchronization
 
 /// Reads a store's file as it was at some point in the past.
@@ -26,12 +27,12 @@ internal final class SnapshotReader: Sendable {
                 held = number
                 return
             }
-            if held == nil { try connection.execute("BEGIN DEFERRED TRANSACTION") }
+            if held == nil { try connection.execute(BeginStatement.transaction(deferred: true)) }
             do {
                 // if there's already a transaction, this moves it without ever letting go of both
                 try snapshot.open(on: connection)
             } catch {
-                if held == nil { try? connection.execute("ROLLBACK") }
+                if held == nil { try? connection.execute(RollbackStatement.transaction) }
                 throw error
             }
             held = number
@@ -101,7 +102,7 @@ internal final class SnapshotReader: Sendable {
                     holder.held = oldest.key
                 }
             } else {
-                try? holder.connection.execute("COMMIT")
+                try? holder.connection.execute(CommitStatement.transaction)
                 holder.held = nil
             }
         }

@@ -99,7 +99,7 @@ internal final class LiveSnapshots: Sendable {
         guard tracked.isEmpty == false,
               let (current, snapshot) = try? connection.transaction(deferred: true, { executor in
                   // the data version is only up to date once something's been read
-                  let snapshot = try executor.query("SELECT count(*) FROM sqlite_schema").isEmpty ? nil : try pin(executor)
+                  let snapshot = try executor.query(Select.schemaCount).isEmpty ? nil : try pin(executor)
                   return (try executor.dataVersion, snapshot)
               }),
               let snapshot, current == dataVersion else { return }

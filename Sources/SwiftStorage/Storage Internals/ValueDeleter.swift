@@ -70,12 +70,8 @@ internal struct ValueDeleter {
                   deletedTypes.contains(field.type.resolvedTypeDescriptor.id),
                   let ownerTable = schema.directTable(for: ownerType.id) else { continue }
 
-            func list(_ columns: Array<Name<Column>>) -> String { columns.map { "\"\($0.value)\"" }.joined(separator: ", ") }
-            let orphaned = try executor.query("""
-                SELECT 1 FROM "\(ownerTable.tableName.value)"
-                WHERE (\(list(ownerTable.sqlNames("id")))) NOT IN (SELECT \(list(table.sqlNames("owner"))) FROM "\(table.tableName.value)")
-                LIMIT 1
-                """)
+            let owners = Select.columns(table.sqlNames("owner"), from: table.tableName)
+            let orphaned = try executor.query(Select.anyRow(of: ownerTable.tableName, where: .columns(ownerTable.sqlNames("id"), notIn: owners)))
             if orphaned.isEmpty == false {
                 throw StoreError.cannotDelete(field.type.resolvedTypeDescriptor.rawType,
                                               reason: "a stored \(ownerType.rawType) requires it as its \(fieldName)")
@@ -87,11 +83,8 @@ internal struct ValueDeleter {
             guard let ownerType = table.directTypeDescriptor else { continue }
             for reference in table.references where reference.canBeOptional == false && deletedTypes.contains(reference.target.id) {
                 guard let targetTable = schema.directTable(for: reference.target.id) else { continue }
-                let dangling = try executor.query("""
-                    SELECT 1 FROM "\(table.tableName.value)"
-                    WHERE "\(reference.column.value)" NOT IN (SELECT "id" FROM "\(targetTable.tableName.value)")
-                    LIMIT 1
-                    """)
+                let ids = Select.columns(["id"], from: targetTable.tableName)
+                let dangling = try executor.query(Select.anyRow(of: table.tableName, where: .columns([reference.column], notIn: ids)))
                 if dangling.isEmpty == false {
                     throw StoreError.cannotDelete(reference.target.rawType, reason: "a stored \(ownerType.rawType) requires it as its \(reference.column.value)")
                 }
