@@ -58,20 +58,17 @@ public final class ObservedQuery<T> {
     }
 
     @ObservationIgnored private let store: Store
-    // weak because it probably owns this
-    @ObservationIgnored private weak let owner: (any Actor)?
-    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private let observation: LiveObservation
 
     internal init(_ fetch: Fetch<T>, in store: Store, owner: isolated any Actor) {
         self.values = ObservedValues(results: LiveResults(LiveRows(.for(T.self), schema: store.schema)))
         self.fetch = fetch
         self.store = store
-        self.owner = owner
+        self.observation = LiveObservation(store, owner: owner)
         restart()
     }
 
     deinit {
-        task?.cancel()
         values.results.retire()
     }
 
@@ -99,11 +96,8 @@ public final class ObservedQuery<T> {
     }
 
     private func restart() {
-        task?.cancel()
-        let subscriber = ObservedQuerySubscriber(owner: owner, query: self, latest: isLoaded ? values.results.rows : nil)
-        task = Task { [store, fetch] in
-            await store.run(fetch, for: subscriber)
-        }
+        let runner = LiveQueryRunner(store, fetch: fetch, latest: isLoaded ? values.results.rows : nil)
+        observation.start(for: self, run: { await runner.run() }, receive: { query, result in query.receive(result) })
     }
 
     /// Receives new results, or nil if they're the same as the ones it has.
@@ -120,43 +114,5 @@ public final class ObservedQuery<T> {
             case .failure(let error):
                 self.error = error
         }
-    }
-}
-
-/// Gives a query its results, without keeping the query or its actor alive.
-// Unchecked because the query isn't Sendable, but it's only used by the actor it belongs to,
-// and `latest` is only used by the task that delivers results.
-internal final class ObservedQuerySubscriber<T>: @unchecked Sendable {
-
-    private weak let owner: (any Actor)?
-    private weak let query: ObservedQuery<T>?
-    /// The query's results.
-    private weak var latest: LiveRows?
-
-    fileprivate init(owner: (any Actor)?, query: ObservedQuery<T>, latest: LiveRows?) {
-        self.latest = latest
-        self.owner = owner
-        self.query = query
-    }
-
-    /// Returns whether the query wants more.
-    func deliver(_ result: Result<LiveRows, StoreError>) async -> Bool {
-        var new = result.map { Optional($0) }
-        if case .success(let rows) = result {
-            if latest?.update(to: rows) == true {
-                new = .success(nil)
-            } else {
-                latest = rows
-            }
-        }
-        guard let owner else { return false }
-        return await deliver(new, on: owner)
-    }
-
-    private func deliver(_ result: Result<LiveRows?, StoreError>, on owner: isolated any Actor) -> Bool {
-        // the query cancels the task on this actor, so one that isn't cancelled by now is still wanted
-        guard Task.isCancelled == false, let query else { return false }
-        query.receive(result)
-        return true
     }
 }

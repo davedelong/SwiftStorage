@@ -78,34 +78,7 @@ extension Store {
 
     // MARK: - Running
 
-    /// Runs a live query, and again after each change that could affect it, until its task is cancelled or it's gone.
-    internal nonisolated func run<T>(_ fetch: Fetch<T>, for subscriber: ObservedQuerySubscriber<T>) async {
-        // it's easy to change several things at once, when only the last change matters
-        guard Task.isCancelled == false else { return }
-
-        let query: PreparedLiveQuery
-        do {
-            query = try await prepare(fetch)
-        } catch {
-            // no change to the store would help
-            _ = await subscriber.deliver(.failure(error))
-            return
-        }
-
-        while Task.isCancelled == false {
-            guard let version = await update(subscriber, from: query) else { return }
-            await changes.waitForChange(to: query.tables, after: version)
-        }
-    }
-
-    /// Returns the version of the store that the results are from, or nil if they're not wanted.
-    // separate from `run`, so that it doesn't hold onto the results while it waits
-    private nonisolated func update<T>(_ subscriber: ObservedQuerySubscriber<T>, from query: PreparedLiveQuery) async -> Int? {
-        let (result, version) = await results(of: query)
-        return await subscriber.deliver(result) ? version : nil
-    }
-
-    private nonisolated func prepare<T>(_ fetch: Fetch<T>) async throws(StoreError) -> PreparedLiveQuery {
+    fileprivate nonisolated func prepare<T>(_ fetch: Fetch<T>) async throws(StoreError) -> PreparedLiveQuery {
         let type = TypeDescriptor.for(T.self)
         let select = try idSelect(fetch)
         let tables = try await readOperations { [tablesReadCache] in try tablesReadCache.tables(readBy: select.sql, using: $0.executor) }.union(schema.tables(holding: type))
@@ -113,7 +86,7 @@ extension Store {
     }
 
     /// The query's results, and a version of the store they're at least as new as.
-    private nonisolated func results(of query: PreparedLiveQuery) async -> (Result<LiveRows, StoreError>, version: Int) {
+    fileprivate nonisolated func results(of query: PreparedLiveQuery) async -> (Result<LiveRows, StoreError>, version: Int) {
         let version = changes.version
         do {
             return (.success(try await rows(of: query, since: version)), version)
@@ -154,6 +127,49 @@ extension Store {
             snapshots.track(source, tables: query.tables, since: version)
             return LiveRows(query.type, schema: schema, ids: ids, batchSize: batchSize, source: source, delay: delay)
         }
+    }
+}
+
+/// Runs an `ObservedQuery`'s live query, each time its observation asks.
+// Unchecked because it's only used by its observation's task, which runs it once at a time.
+internal final class LiveQueryRunner<T>: @unchecked Sendable {
+
+    private let store: Store
+    private let fetch: Fetch<T>
+    private var query: PreparedLiveQuery?
+    /// The query's results.
+    private weak var latest: LiveRows?
+
+    init(_ store: Store, fetch: Fetch<T>, latest: LiveRows?) {
+        self.store = store
+        self.fetch = fetch
+        self.latest = latest
+    }
+
+    func run() async -> LiveStep<LiveRows> {
+        let query: PreparedLiveQuery
+        if let prepared = self.query {
+            query = prepared
+        } else {
+            do {
+                query = try await store.prepare(fetch)
+                self.query = query
+            } catch {
+                // no change to the store would help
+                return LiveStep(update: .failure(error), next: nil)
+            }
+        }
+
+        let (result, version) = await store.results(of: query)
+        var update = result.map { Optional($0) }
+        if case .success(let rows) = result {
+            if latest?.update(to: rows) == true {
+                update = .success(nil)
+            } else {
+                latest = rows
+            }
+        }
+        return LiveStep(update: update, next: (query.tables, version))
     }
 }
 
