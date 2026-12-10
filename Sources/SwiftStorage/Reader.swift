@@ -23,6 +23,38 @@ extension Store {
         try await readOperations { try body(Reader(operations: $0)) }
     }
 
+    /// Fetches what each `Fetch` asks for, all from the same moment, and puts them together with `merge`.
+    ///
+    /// ```swift
+    /// let feed = try await store.fetch(
+    ///     Fetch(Post.self, sort: { $0.created.descending() }, limit: 20),
+    ///     Fetch(Person.self) { $0.isFollowed }
+    /// ) { posts, people in
+    ///     Feed(posts: posts, following: people)
+    /// }
+    /// ```
+    ///
+    /// The fetches are done as part of one `read(_:)`. `merge` is called afterwards, on the caller's actor, so it can use
+    /// what the caller can, and return it. An error it throws is thrown as a `StoreError`, in `StoreError.unknown` if it isn't one already.
+    nonisolated(nonsending) public func fetch<each T, R>(_ fetches: repeat Fetch<each T>,
+                                                         merge: (repeat Array<each T>) throws -> R) async throws(StoreError) -> R {
+        let results = try await fetch(repeat each fetches)
+        do {
+            return try merge(repeat each results)
+        } catch {
+            throw .init(error)
+        }
+    }
+
+    /// Fetches what each `Fetch` asks for, all from the same moment.
+    ///
+    /// ```swift
+    /// let (posts, people) = try await store.fetch(Fetch(Post.self, limit: 20), Fetch(Person.self) { $0.isFollowed })
+    /// ```
+    nonisolated public func fetch<each T>(_ fetches: repeat Fetch<each T>) async throws(StoreError) -> sending (repeat Array<each T>) {
+        try await read { reader in (repeat try reader.fetch(each fetches)) }
+    }
+
     /// Fetches from a store as part of a read. It only exists until the end of the closure given to `Store.read(_:)`.
     ///
     /// It fetches as the store does, with the methods of `StoreReader`, but without waiting, and everything it fetches is from
