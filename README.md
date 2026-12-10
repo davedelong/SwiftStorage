@@ -33,11 +33,11 @@ try await store.delete(book1)
 
 Types that a stored type refers to (`Person` above) are stored too.
 
-For defining types, filtering, observing, transactions, identity, migration, and more, see [Usage](Sources/SwiftStorage/SwiftStorage.docc/Usage.md).
+For more, see [Usage](Sources/SwiftStorage/SwiftStorage.docc/Usage.md), and articles on [reading](Sources/SwiftStorage/SwiftStorage.docc/ReadingStores.md), [writing](Sources/SwiftStorage/SwiftStorage.docc/WritingStores.md), [observing](Sources/SwiftStorage/SwiftStorage.docc/ObservingStores.md), and [migrating](Sources/SwiftStorage/SwiftStorage.docc/MigratingStores.md) stores.
 
 ## Caveats
 
-- Some changes to types can't be migrated; see [Migration](Sources/SwiftStorage/SwiftStorage.docc/Usage.md#migration)
+- Some changes to types can't be migrated; see [Migration](Sources/SwiftStorage/SwiftStorage.docc/MigratingStores.md)
 - Deletion logic may change
     - if you delete an `Identifiable` object that is referenced by another type, should that deletion A) fail, because the other object requires it (current behavior) or B) also delete the other object?
 
