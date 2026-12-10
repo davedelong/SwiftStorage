@@ -18,8 +18,12 @@ struct DefaultMigrator: StoreMigrator {
     func migrate(to schema: Schema, using connection: any SQLExecutor) throws {
         // Rebuilding a table drops the original, which mustn't delete everything that refers to it, or have to leave
         // triggers that still make sense. These can't be changed during a transaction.
-        try connection.execute("PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON")
-        defer { try? connection.execute("PRAGMA foreign_keys = ON; PRAGMA legacy_alter_table = OFF") }
+        try connection.pragma("foreign_keys", set: .off)
+        try connection.pragma("legacy_alter_table", set: .on)
+        defer {
+            try? connection.pragma("foreign_keys", set: .on)
+            try? connection.pragma("legacy_alter_table", set: .off)
+        }
         
         // all of it, so that nothing can change between being checked and being migrated
         try connection.transaction { _ in

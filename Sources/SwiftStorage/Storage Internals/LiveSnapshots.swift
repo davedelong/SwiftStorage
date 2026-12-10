@@ -69,8 +69,8 @@ internal final class LiveSnapshots: Sendable {
     /// `pin` needs something to have been written since the write-ahead log was last empty, such as when the file was opened.
     /// This writes something that makes no difference.
     func prepareToPin(_ connection: Connection) throws(SQLiteError) {
-        guard case .integer(let version)? = try connection.query("PRAGMA user_version").first?.first else { return }
-        try connection.execute("PRAGMA user_version = \(version)")
+        guard case .integer(let version) = try connection.pragma("user_version") else { return }
+        try connection.pragma("user_version", set: .integer(version))
     }
 
     /// Moves `source` to a newer snapshot after each commit, for as long as none changes any of `tables`.
@@ -111,6 +111,6 @@ internal final class LiveSnapshots: Sendable {
 extension SQLExecutor {
     /// Changes when another connection, such as another process's, changes the database.
     var dataVersion: SQLiteValue? {
-        get throws(SQLiteError) { try query("PRAGMA data_version").first?.first }
+        get throws(SQLiteError) { try pragma("data_version") }
     }
 }

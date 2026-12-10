@@ -34,6 +34,36 @@ protocol SQLExecutor {
 
 extension SQLExecutor {
     func willCommit() throws(SQLiteError) { }
+    
+    /// Sets a pragma, ignoring any row it produces.
+    func pragma(_ name: String, set value: PragmaValue) throws(SQLiteError) {
+        let p = PragmaStatement(pragmaName: Name(value: name), value: .assignment(value))
+        // `query` rather than `execute`: some (like `journal_mode`) return a row, and `query` doesn't log if the file isn't a database
+        try query(try sql(for: p))
+    }
+    
+    /// The pragma's current value; `.null` if it produces no row.
+    func pragma(_ name: String) throws(SQLiteError) -> SQLiteValue {
+        let p = PragmaStatement(pragmaName: Name(value: name), value: nil)
+        return try query(try sql(for: p)).first?.first ?? .null
+    }
+    
+    private func sql(for statement: PragmaStatement) throws(SQLiteError) -> String {
+        do {
+            return try statement.sql()
+        } catch {
+            throw SQLiteError(code: SQLITE_ERROR, message: "\(error)", handle: nil)
+        }
+    }
+}
+
+extension PragmaValue {
+    // not a keyword, so it's written as a bare name
+    static var off: PragmaValue { .name(Name(value: "OFF")) }
+    
+    static func integer(_ value: Int64) -> PragmaValue {
+        .signedNumber(SignedNumber(numericLiteral: .integer(value)))
+    }
 }
 
 /// An open `sqlite3` database handle.
@@ -134,11 +164,11 @@ internal final class Connection: SQLExecutor {
         }
         
         // foreign key enforcement is off by default, per connection
-        try execute("PRAGMA foreign_keys = ON")
+        try pragma("foreign_keys", set: .on)
         // a cleanup trigger deleting a nested value cascades into the same join table, which needs the trigger to fire again
-        try execute("PRAGMA recursive_triggers = ON")
-        // this is the first to read the file, and unlike `execute`, `query` doesn't log if it's not a database
-        try query("PRAGMA journal_mode = WAL")
+        try pragma("recursive_triggers", set: .on)
+        // this is the first to read the file
+        try pragma("journal_mode", set: .name(Name(value: "WAL")))
         
         startTrackingChanges()
     }

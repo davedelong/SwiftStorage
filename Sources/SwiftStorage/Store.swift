@@ -138,7 +138,7 @@ public actor Store {
             self.changes = changes
             let snapshots = LiveSnapshots(location: location, changes: changes, hooks: hooks)
             self.snapshots = snapshots
-            if case .file(let url, let protection) = location, try connection.query("PRAGMA journal_mode") == [[.text("wal")]] {
+            if case .file(let url, let protection) = location, try connection.pragma("journal_mode") == .text("wal") {
                 self.readers = ReaderPool(url, protection: protection, hooks: hooks)
             } else {
                 self.readers = nil
