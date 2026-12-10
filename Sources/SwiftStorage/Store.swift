@@ -71,6 +71,20 @@ public actor Store {
     private let migrator: any StoreMigrator
     
     private var isDestroyed = false
+
+    /// What a store does when its database file has tables that are incompatible with its schema.
+    public enum IncompatibleSchemaAction: Sendable {
+        /// Throw `StoreError.incompatibleTable`, leaving the file as it was.
+        case `throw`
+        /// Delete the database and start over with an empty one.
+        ///
+        /// Only do this if no other process can be using the file, as with `destroy()`. If another store in this process has it
+        /// open, opening throws `StoreError.cannotResetOpenFile` instead.
+        case reset
+    }
+
+    /// Whether opening the store reset its database, because it was incompatible with the schema.
+    nonisolated public let wasReset: Bool
     
     internal var sqlTableNames: Set<Name<Table>> {
         get throws {
@@ -82,11 +96,12 @@ public actor Store {
     /// Opens (or creates) a database that stores values of these types, and of the types they refer to.
     ///
     /// Without a `location`, it's a file for the app that's kept in Application Support; see `Location.default`.
-    public init(storing first: any Any.Type, _ others: any Any.Type..., location: Location = .default) throws(StoreError) {
+    public init(storing first: any Any.Type, _ others: any Any.Type..., location: Location = .default,
+                onIncompatibleSchema: IncompatibleSchemaAction = .throw) throws(StoreError) {
         do {
             let types = [first] + others
             let schema = try Schema(types: types)
-            try self.init(schema: schema, location: location)
+            try self.init(schema: schema, location: location, onIncompatibleSchema: onIncompatibleSchema)
         } catch {
             throw StoreError(error)
         }
@@ -95,14 +110,29 @@ public actor Store {
     /// Opens (or creates) the database at `location` and creates any of the schema's tables that don't exist yet.
     ///
     /// Any number of stores can have the same file open, in this process or others, and each sees what the others change.
-    public init(schema: Schema, location: Location = .default) throws(StoreError) {
+    ///
+    /// If the file has a table that can't be migrated to the schema, `onIncompatibleSchema` says whether to throw or start over.
+    /// An in-memory location always starts out empty.
+    public init(schema: Schema, location: Location = .default, onIncompatibleSchema: IncompatibleSchemaAction = .throw) throws(StoreError) {
         self.schema = schema
         self.location = location
         self.tables = schema.storedTables
         self.migrator = DefaultMigrator()
 
         do {
-            let connection = try OpenFile.connect(to: location, hooks: hooks)
+            var connection = try OpenFile.connect(to: location, hooks: hooks)
+            do {
+                try migrator.migrate(to: schema, using: connection)
+                wasReset = false
+            } catch StoreError.incompatibleTable(let table, let problems) {
+                guard onIncompatibleSchema == .reset, case .file(let url, _) = location else {
+                    throw StoreError.incompatibleTable(table, problems)
+                }
+                try OpenFile.reset(connection, at: url)
+                connection = try OpenFile.connect(to: location, hooks: hooks)
+                try migrator.migrate(to: schema, using: connection)
+                wasReset = true
+            }
             self.connection = connection
             let changes = ChangeLog()
             self.changes = changes
@@ -113,8 +143,6 @@ public actor Store {
             } else {
                 self.readers = nil
             }
-            
-            try migrator.migrate(to: schema, using: connection)
             
             if let file = connection.file {
                 connection.sharedChanges = try SharedChanges(tables: Set(tables.map(\.tableName)), executor: connection)

@@ -22,6 +22,9 @@ public enum StoreError: Error {
     /// A table the schema needs already exists in the database, but with an incompatible definition.
     case incompatibleTable(String, Array<TableIncompatibility>)
     
+    /// The database file is incompatible with the schema, but it can't be reset because another store in this process has it open.
+    case cannotResetOpenFile(URL)
+    
     case cannotSaveNilValue(_ type: any Any.Type)
     case typeNotPartOfSchema(_ type: any Any.Type)
     

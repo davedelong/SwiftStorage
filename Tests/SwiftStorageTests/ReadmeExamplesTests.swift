@@ -490,6 +490,34 @@ enum ReadmeTaggedIDs {
 }
 #endif
 
+// MARK: - Starting over
+
+enum ReadmeReset {
+
+    struct Book: Identifiable { let id: Int; var title: String }
+
+    /// An older `Book`, whose id was text.
+    enum Old { struct Book: Identifiable { let id: String } }
+
+    @Suite(.temporaryFolder)
+    struct Examples {
+        @Test
+        func startingOver() async throws {
+            try await withDefaultLocation { _ in
+                do {
+                    let old = try Store(storing: Old.Book.self)
+                    try await old.save(Old.Book(id: "one"))
+                }
+                // both are stored in a table named Q_Book
+                #expect(throws: StoreError.self) { try Store(storing: Book.self) }
+                let store = try Store(storing: Book.self, onIncompatibleSchema: .reset)
+                #expect(store.wasReset)
+                #expect(try await store.count(of: Book.self) == 0)
+            }
+        }
+    }
+}
+
 // MARK: - Keeping up with the README
 
 @Test

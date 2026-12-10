@@ -89,6 +89,20 @@ internal final class OpenFile: Sendable {
         }
     }
 
+    /// Closes `connection` and deletes its database, so that it can be created again. Nothing else in this process can have it open.
+    static func reset(_ connection: Connection, at url: URL) throws(StoreError) {
+        let own = connection.file?.member
+        let others = all.withLock { all in ID(url).flatMap { all[$0] }?.contains { $0 !== own } ?? false }
+        if others { throw .cannotResetOpenFile(url) }
+        connection.close()
+        connection.file = nil
+        try all.withLock { all throws(StoreError) in
+            // another store could have opened it in the meantime
+            if let id = ID(url), all[id]?.isEmpty == false { throw .cannotResetOpenFile(url) }
+            try deleteFiles(url)
+        }
+    }
+
     private static func deleteFiles(_ url: URL) throws(StoreError) {
         let path = url.path(percentEncoded: false)
         // the database last: a journal left without it could be mistaken for a new database's
