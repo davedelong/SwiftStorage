@@ -101,6 +101,19 @@ extension Store {
             return try read(body)
         }
 
+        /// The rows that `fetch` finds, which can be compared with ones it found before.
+        internal func rows<T>(_ fetch: Fetch<T>) throws(StoreError) -> FetchedRows<T> {
+            try read(fetch, values: true) { operations in
+                let (schema, executor) = (operations.schema, operations.executor)
+                let select = try schema.idSelect(fetch)
+                let type = TypeDescriptor.for(T.self)
+                let ids = try executor.query(select.sql, select.bindings).map { type.id(fromColumns: $0) }
+                var fetcher = ValueFetcher(schema: schema, executor: executor)
+                try fetcher.load(type, ids: ids)
+                return FetchedRows(rows: LiveRows(type, schema: schema, ids: ids, rows: fetcher.rows))
+            }
+        }
+
         fileprivate func read<R>(_ body: (StoreOperations) throws -> R) throws(StoreError) -> R {
             do {
                 return try body(operations)

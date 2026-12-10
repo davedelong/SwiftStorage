@@ -76,6 +76,56 @@ extension Store {
         ObservedQuery(fetch, in: self, owner: isolation)
     }
 
+    // MARK: - Requests
+
+    /// Something built from what's in the store, built again whenever the store changes in a way that could change it.
+    ///
+    /// ```swift
+    /// let profile = store.observe { reader in
+    ///     Profile(person: try reader.fetch(Person.self, id: id), posts: try reader.fetch(Post.self) { $0.author.id == id })
+    /// }
+    /// ```
+    ///
+    /// `request` is run as `read(_:)` runs its closure, and run again after any change to what it fetched. What would make it
+    /// throw is in the request's `error` instead. The request belongs to the actor calling this.
+    ///
+    /// Everything `request` fetches is built each time, so a long list should use `observe(_:)` instead, which only builds
+    /// the values that are used.
+    public func observe<Value>(isolation: isolated any Actor = #isolation,
+                               _ request: @escaping @Sendable (borrowing Reader) throws -> sending Value) -> ObservedRequest<Value> {
+        let observed = ObservedRequest<Value>(self, owner: isolation, isEqual: nil)
+        observed.setRequest(request)
+        return observed
+    }
+
+    /// Something built from what's in the store, built again whenever the store changes in a way that could change it.
+    ///
+    /// A value that's equal to the one before it isn't published, so nothing observing the request is told about it.
+    public func observe<Value: Equatable>(isolation: isolated any Actor = #isolation,
+                                          _ request: @escaping @Sendable (borrowing Reader) throws -> sending Value) -> ObservedRequest<Value> {
+        let observed = ObservedRequest<Value>(self, owner: isolation, isEqual: ==)
+        observed.setRequest(request)
+        return observed
+    }
+
+    /// Something built from what several fetches find, built again whenever what any of them finds changes.
+    ///
+    /// ```swift
+    /// let feed = store.observe(Fetch(Post.self, limit: 50), Fetch(Person.self) { $0.isFollowed }) { posts, people in
+    ///     Feed(posts: posts, following: people)
+    /// }
+    /// ```
+    ///
+    /// The fetches are done together, as `fetch(_:merge:)` does them. `merge` is called on the actor calling this, which the
+    /// request belongs to, and only when what the fetches find has changed.
+    public func observe<each T, Value>(_ fetches: repeat Fetch<each T>,
+                                       isolation: isolated any Actor = #isolation,
+                                       merge: @escaping (repeat Array<each T>) -> Value) -> ObservedRequest<Value> {
+        let observed = ObservedRequest<Value>(self, owner: isolation, isEqual: nil)
+        observed.setRequest(repeat each fetches, merge: merge)
+        return observed
+    }
+
     // MARK: - Running
 
     fileprivate nonisolated func prepare<T>(_ fetch: Fetch<T>) async throws(StoreError) -> PreparedLiveQuery {
