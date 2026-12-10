@@ -162,6 +162,34 @@ for try await book in store.values(Book.self, where: { $0.tags.contains("swift")
 
 They're fetched 100 at a time. The store can be changed in the meantime; a value that's saved or deleted during the loop might or might not be part of it, but every other value is part of it exactly once. If the task is cancelled, the loop stops fetching and throws.
 
+### Reading Several Things at Once
+
+To fetch several things from the same moment, so that nothing is saved in between, read them together:
+
+```swift
+let (ada, adasBooks) = try await store.read { reader in
+    (try reader.fetch(Author.self, id: "ada"), try reader.fetch(Book.self) { $0.author.id == "ada" })
+}
+```
+
+The closure's `reader` has the same methods for fetching as the store, but without `await`. Like fetching, reading doesn't wait for anything that's being saved.
+
+Several `Fetch`es can be fetched together, and put together on the caller's actor:
+
+```swift
+let shelf = try await store.fetch(Fetch(Author.self), Fetch(Book.self) { $0.isAvailable }) { authors, books in
+    Shelf(authors: authors, books: books)
+}
+```
+
+A function that takes a `StoreReader` can be used both in a read and in a transaction, where it finds what the transaction has saved so far:
+
+```swift
+func catalog(of author: Author.ID, _ reader: borrowing some StoreReader & ~Copyable) throws(StoreError) -> Array<Book> {
+    try reader.fetch(Book.self) { $0.author.id == author }
+}
+```
+
 ### Observing
 
 An observed query's values stay up to date as the store changes, including changes from other processes:
@@ -192,6 +220,18 @@ struct BookList: View {
 ```
 
 A query belongs to the actor that creates it (here, the main actor), and updates for as long as something holds onto it.
+
+To observe something built from several fetches, observe a request. It's built again whenever something it fetched changes:
+
+```swift
+let request = store.observe { reader in
+    Shelf(authors: try reader.fetchAll(Author.self), books: try reader.fetch(Book.self) { $0.isAvailable })
+}
+request.value     // nil until request.isLoaded
+let counts = store.observe(Fetch(Author.self), Fetch(Book.self)) { authors, books in "\(authors.count) authors, \(books.count) books" }
+```
+
+What it waits for is found again each time, so a request can fetch different things depending on what it finds. A value that's `Equatable` isn't published again if it hasn't changed, and merged fetches are only merged when what they find has. A request builds everything it fetches each time, so for a long list, observe a query instead, which only builds the values that are used.
 
 ### Changing Many Values
 

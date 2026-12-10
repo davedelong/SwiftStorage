@@ -107,6 +107,11 @@ enum ReadmeExamples {
         }
     }
 
+    struct Shelf {
+        var authors: Array<Author>
+        var books: Array<Book>
+    }
+
     static let ada = Author(id: "ada", name: "Ada")
     static let grace = Author(id: "grace", name: "Grace")
     static let cutoff = Date(timeIntervalSince1970: 1_000_000_000)
@@ -264,6 +269,49 @@ enum ReadmeExamples {
             try await until { query.values.map(\.id) == [3, 2, 1] }
 
             _ = BookList(store: store).body
+        }
+
+        func catalog(of author: Author.ID, _ reader: borrowing some StoreReader & ~Copyable) throws(StoreError) -> Array<Book> {
+            try reader.fetch(Book.self) { $0.author.id == author }
+        }
+
+        @Test
+        func readingSeveralThingsAtOnce() async throws {
+            try await saveAll()
+            let (ada, adasBooks) = try await store.read { reader in
+                (try reader.fetch(Author.self, id: "ada"), try reader.fetch(Book.self) { $0.author.id == "ada" })
+            }
+            #expect(ada?.name == "Ada")
+            #expect(adasBooks.map(\.id) == [1, 2])
+
+            let shelf = try await store.fetch(Fetch(Author.self), Fetch(Book.self) { $0.isAvailable }) { authors, books in
+                Shelf(authors: authors, books: books)
+            }
+            #expect(shelf.authors.count == 2)
+            #expect(shelf.books.map(\.id) == [1, 2])
+
+            #expect(try await store.read { try catalog(of: "grace", $0) }.map(\.id) == [3])
+            let saved = try await store.transaction { transaction in
+                try transaction.save(Book(id: 6, title: "New", author: grace, format: .ebook, published: cutoff, isAvailable: true, tags: [], reviews: []))
+                return try catalog(of: "grace", transaction)
+            }
+            #expect(saved.map(\.id) == [3, 6])
+        }
+
+        @Test @MainActor
+        func observingRequests() async throws {
+            try await saveAll()
+            let request = store.observe { reader in
+                Shelf(authors: try reader.fetchAll(Author.self), books: try reader.fetch(Book.self) { $0.isAvailable })
+            }
+            request.value     // nil until request.isLoaded
+            let counts = store.observe(Fetch(Author.self), Fetch(Book.self)) { authors, books in "\(authors.count) authors, \(books.count) books" }
+            try await until { request.isLoaded && counts.isLoaded }
+            #expect(request.value?.books.map(\.id) == [1, 2])
+            #expect(counts.value == "2 authors, 3 books")
+
+            try await store.update(Book.self, where: { $0.id == 3 }) { $0.isAvailable = true }
+            try await until { request.value?.books.map(\.id) == [1, 2, 3] }
         }
 
         @Test

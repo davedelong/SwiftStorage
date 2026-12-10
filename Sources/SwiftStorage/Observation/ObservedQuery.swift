@@ -14,6 +14,9 @@ import Observation
 /// ```
 ///
 /// It belongs to the actor that creates it, and updates there for as long as something holds onto it.
+///
+/// Its values are only built as they're used, so it suits long lists. To observe something built from several fetches,
+/// use an `ObservedRequest` instead.
 @Observable
 public final class ObservedQuery<T> {
 
