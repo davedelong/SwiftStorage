@@ -24,8 +24,8 @@ public struct Sort<T>: Sendable {
     internal var root: FilterRoot? = nil
 
     /// The sorts `build` returns for a value of `T`.
-    internal static func sorts(_ build: (Matcher<T, T>) -> Array<Sort<T>>) -> Array<Sort<T>> {
-        let root = Matcher<T, T>()
+    internal static func sorts(_ build: (Projection<T, T>) -> Array<Sort<T>>) -> Array<Sort<T>> {
+        let root = Projection<T, T>()
         return build(root).map { sort in
             var sort = sort
             sort.root = root.root
@@ -34,7 +34,7 @@ public struct Sort<T>: Sendable {
     }
 }
 
-extension Matcher {
+extension Projection {
 
     /// Sorts by this property, smallest first. Nils come before everything else, unless `nils` says otherwise.
     ///

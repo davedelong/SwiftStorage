@@ -174,7 +174,7 @@ struct TextFunctionFilterTests {
 
     @Test
     func filtersCanBeReused() async throws {
-        let filter = Matcher<FixPerson, FixPerson>().name.localizedStandardContains("jose")
+        let filter = Projection<FixPerson, FixPerson>().name.localizedStandardContains("jose")
         for _ in 0 ..< 2 {
             let store = try await Fix.store()
             #expect(try await store.fetch(FixPerson.self, matching: filter).map(\.id) == [3])

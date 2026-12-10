@@ -113,7 +113,7 @@ enum Fix {
     /// Checks that `filter` and its negation fetch what `swift` picks out of the same values, so the database is held
     /// to Swift's semantics rather than to hand-picked answers. Returns the matches' names, to show the filter isn't vacuous.
     @discardableResult
-    static func check(_ filter: (Matcher<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>, swift: (FixPerson) -> Bool,
+    static func check(_ filter: (Projection<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>, swift: (FixPerson) -> Bool,
                       sourceLocation: SourceLocation = #_sourceLocation) async throws -> Array<String> {
         let store = try await store()
         let built = SwiftStorage.Filter(filter)
@@ -125,12 +125,12 @@ enum Fix {
         return found.map(\.name)
     }
 
-    static func sql(_ filter: (Matcher<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>) throws -> (from: String, where: String, bindings: Array<SQLiteValue>) {
+    static func sql(_ filter: (Projection<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>) throws -> (from: String, where: String, bindings: Array<SQLiteValue>) {
         let compiled = try FilterCompiler.compile(SwiftStorage.Filter(filter), schema: try Schema(FixPerson.self))
         return (try compiled.from.sql(), try compiled.condition.sql(), compiled.bindings)
     }
 
-    static func error(_ filter: (Matcher<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>) throws -> StoreError? {
+    static func error(_ filter: (Projection<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>) throws -> StoreError? {
         let schema = try Schema(FixPerson.self)
         do {
             _ = try FilterCompiler.compile(SwiftStorage.Filter(filter), schema: schema)

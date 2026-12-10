@@ -83,7 +83,7 @@ struct RelationshipFilterTests {
     /// Fetches with `filter` and checks the result is what `swift` picks out of the same values,
     /// so the database is held to Swift's semantics rather than to hand-picked answers.
     @discardableResult
-    private func names(_ filter: (Matcher<RelPerson, RelPerson>) -> SwiftStorage.Filter<RelPerson>, swift: (RelPerson) -> Bool,
+    private func names(_ filter: (Projection<RelPerson, RelPerson>) -> SwiftStorage.Filter<RelPerson>, swift: (RelPerson) -> Bool,
                        sourceLocation: SourceLocation = #_sourceLocation) async throws -> Array<String> {
         let store = try await people()
         let fetched = try await store.fetch(RelPerson.self, where: filter)
@@ -91,17 +91,17 @@ struct RelationshipFilterTests {
         return fetched.map(\.name)
     }
 
-    private func sql(_ filter: (Matcher<RelPerson, RelPerson>) -> SwiftStorage.Filter<RelPerson>) throws -> (from: String, where: String, bindings: Array<SQLiteValue>) {
+    private func sql(_ filter: (Projection<RelPerson, RelPerson>) -> SwiftStorage.Filter<RelPerson>) throws -> (from: String, where: String, bindings: Array<SQLiteValue>) {
         let schema = try Schema(RelPerson.self)
-        let compiled = try FilterCompiler.compile(filter(Matcher()), schema: schema)
+        let compiled = try FilterCompiler.compile(filter(Projection()), schema: schema)
         return (try compiled.from.sql(), try compiled.condition.sql(), compiled.bindings)
     }
 
-    private func compileError(_ filter: (Matcher<RelPerson, RelPerson>) -> SwiftStorage.Filter<RelPerson>) throws -> StoreError? {
+    private func compileError(_ filter: (Projection<RelPerson, RelPerson>) -> SwiftStorage.Filter<RelPerson>) throws -> StoreError? {
         // built outside the do, so the catch only sees the compiler's typed StoreError
         let schema = try Schema(RelPerson.self)
         do {
-            _ = try FilterCompiler.compile(filter(Matcher()), schema: schema)
+            _ = try FilterCompiler.compile(filter(Projection()), schema: schema)
             return nil
         } catch {
             return error
@@ -111,13 +111,13 @@ struct RelationshipFilterTests {
     // MARK: - Capturing
 
     @Test
-    func rootMatcherHasAnEmptyPath() {
-        #expect(Matcher<RelPerson, RelPerson>().path.isEmpty)
+    func rootProjectionHasAnEmptyPath() {
+        #expect(Projection<RelPerson, RelPerson>().path.isEmpty)
     }
 
     @Test
-    func filtersCanBeBuiltOutsideAFetch() async throws {
-        let person = Matcher<RelPerson, RelPerson>()
+    func filtersCanBeBuiltOutsideAQuery() async throws {
+        let person = Projection<RelPerson, RelPerson>()
         let filter = person.pets.contains { $0.age > 8 } && person.address.city == "Portland"
         let store = try await people()
         #expect(try await store.fetch(RelPerson.self, matching: filter).map(\.name) == ["Cat"])
@@ -125,33 +125,33 @@ struct RelationshipFilterTests {
 
     @Test
     func elementFiltersStartAtTheElement() {
-        #expect(Matcher<RelPet, RelPet>().path.isEmpty)
-        #expect(Matcher<RelPet, RelPet>().age.path == [\RelPet.age])
+        #expect(Projection<RelPet, RelPet>().path.isEmpty)
+        #expect(Projection<RelPet, RelPet>().age.path == [\RelPet.age])
     }
 
     @Test
     func memberLookupRecordsEachHop() {
-        let matcher = Matcher<RelPerson, RelPerson>().pet.favoriteToy.name
-        #expect(matcher.path == [\RelPerson.pet, \RelPet.favoriteToy, \RelToy.name])
-        #expect(Matcher<RelPerson, RelPerson>().address.city.path == [\RelPerson.address, \RelAddress.city])
+        let projection = Projection<RelPerson, RelPerson>().pet.favoriteToy.name
+        #expect(projection.path == [\RelPerson.pet, \RelPet.favoriteToy, \RelToy.name])
+        #expect(Projection<RelPerson, RelPerson>().address.city.path == [\RelPerson.address, \RelAddress.city])
     }
 
     @Test
     func optionalHopsFlattenLikeOptionalChaining() {
-        let base = Matcher<RelPerson, RelPerson>()
+        let base = Projection<RelPerson, RelPerson>()
         // each of these only compiles with the expected type
-        let _: Matcher<RelPerson, String> = base.address.city
-        let _: Matcher<RelPerson, String?> = base.address.zip
-        let _: Matcher<RelPerson, String?> = base.pet.name
-        let _: Matcher<RelPerson, String?> = base.pet.nickname
-        let _: Matcher<RelPerson, RelToy?> = base.pet.favoriteToy
-        let _: Matcher<RelPerson, Bool?> = base.pet.favoriteToy.squeaks
-        let _: Matcher<RelPerson, Int?> = base.pet.toys.count
+        let _: Projection<RelPerson, String> = base.address.city
+        let _: Projection<RelPerson, String?> = base.address.zip
+        let _: Projection<RelPerson, String?> = base.pet.name
+        let _: Projection<RelPerson, String?> = base.pet.nickname
+        let _: Projection<RelPerson, RelToy?> = base.pet.favoriteToy
+        let _: Projection<RelPerson, Bool?> = base.pet.favoriteToy.squeaks
+        let _: Projection<RelPerson, Int?> = base.pet.toys.count
     }
 
     @Test
     func sizeKeyPathsMatchTheCollectionsOwn() {
-        #expect(Matcher<RelPerson, RelPerson>().pets.count.path == [\RelPerson.pets, \Array<RelPet>.count])
+        #expect(Projection<RelPerson, RelPerson>().pets.count.path == [\RelPerson.pets, \Array<RelPet>.count])
         #expect(\Array<RelPet>.count == Array<RelPet>.countKeyPath)
         #expect(\Array<RelPet>.isEmpty == Array<RelPet>.isEmptyKeyPath)
         #expect(\Set<RelMood>.count == Set<RelMood>.countKeyPath)
@@ -161,7 +161,7 @@ struct RelationshipFilterTests {
 
     @Test
     func containsWhereCapturesTheElementFilter() {
-        let filter = Matcher<RelPerson, RelPerson>().pets.contains { $0.age > 3 }
+        let filter = Projection<RelPerson, RelPerson>().pets.contains { $0.age > 3 }
         guard case .quantified(.path(let path), .any, .compare(.path(let inner), .greater, .value(.integer(3))), _) = filter.node else {
             Issue.record("got \(filter.node)"); return
         }
@@ -171,7 +171,7 @@ struct RelationshipFilterTests {
 
     @Test
     func containsElementComparesTheElementItself() {
-        let filter = Matcher<RelPerson, RelPerson>().tags.contains("swift")
+        let filter = Projection<RelPerson, RelPerson>().tags.contains("swift")
         guard case .quantified(.path, .any, .compare(.path(let inner), .equal, .value(.text("swift"))), _) = filter.node else {
             Issue.record("got \(filter.node)"); return
         }
@@ -180,13 +180,13 @@ struct RelationshipFilterTests {
 
     @Test
     func allSatisfyCapturesAll() {
-        let filter = Matcher<RelPerson, RelPerson>().moods.allSatisfy { $0 == .calm }
+        let filter = Projection<RelPerson, RelPerson>().moods.allSatisfy { $0 == .calm }
         guard case .quantified(_, .all, _, _) = filter.node else { Issue.record("got \(filter.node)"); return }
     }
 
     @Test
     func coalesceCapturesItsFallback() {
-        let filter = (Matcher<RelPerson, RelPerson>().pet.age ?? 0) > 3
+        let filter = (Projection<RelPerson, RelPerson>().pet.age ?? 0) > 3
         guard case .compare(.coalesce(.path(let path), .value(.integer(0))), .greater, _) = filter.node else {
             Issue.record("got \(filter.node)"); return
         }
@@ -643,8 +643,8 @@ struct RelationshipFilterTests {
 
     @Test
     func valuesHoldingCollectionsCannotBeSearchedFor() throws {
-        let matcher = Matcher<RelPerson, Array<String>>(operand: .path([.property(\RelPerson.tags)]))
-        let filter = [["swift"]].contains(matcher)
+        let projection = Projection<RelPerson, Array<String>>(operand: .path([.property(\RelPerson.tags)]))
+        let filter = [["swift"]].contains(projection)
         #expect(throws: (any Error).self) { try FilterCompiler.compile(filter, schema: try Schema(RelPerson.self)) }
     }
 
@@ -682,10 +682,10 @@ struct RelationshipFilterTests {
 
     @Test
     func subscriptCapturesTheKey() {
-        let matcher = Matcher<RelPerson, RelPerson>().scores["math"]
-        guard case .path(let components) = matcher.operand, components.count == 2,
-              case .key(.value(.text("math"))) = components[1] else { Issue.record("got \(matcher.operand)"); return }
-        #expect(matcher.path == [\RelPerson.scores])
+        let projection = Projection<RelPerson, RelPerson>().scores["math"]
+        guard case .path(let components) = projection.operand, components.count == 2,
+              case .key(.value(.text("math"))) = components[1] else { Issue.record("got \(projection.operand)"); return }
+        #expect(projection.path == [\RelPerson.scores])
     }
 
     @Test
@@ -868,7 +868,7 @@ struct RelationshipFilterTests {
 
     @Test
     func comparingARelationshipToAPrimitiveThrows() throws {
-        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Matcher<RelPerson, RelPerson>().pet), .equal, .value(.text("Rex"))))
+        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Projection<RelPerson, RelPerson>().pet), .equal, .value(.text("Rex"))))
         let error = try compileError { _ in filter }
         guard case .unsupportedKeyPath(let type, let field, _)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(ObjectIdentifier(type) == ObjectIdentifier(RelPerson.self))
@@ -878,7 +878,7 @@ struct RelationshipFilterTests {
     @Test
     func comparingARelationshipToAValueHoldingACollectionThrows() throws {
         let crate = RelCrate(label: "a", items: ["x"])
-        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Matcher<RelPerson, RelPerson>().address), .equal, FilterOperand(crate)))
+        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Projection<RelPerson, RelPerson>().address), .equal, FilterOperand(crate)))
         let error = try compileError { _ in filter }
         guard case .unsupportedValue(let type)? = error else { Issue.record("got \(String(describing: error))"); return }
         #expect(ObjectIdentifier(type) == ObjectIdentifier(RelCrate.self))
@@ -888,7 +888,7 @@ struct RelationshipFilterTests {
     func comparingRelationshipsHoldingCollectionsThrows() throws {
         let schema = try Schema(RelShelf.self)
         do {
-            _ = try FilterCompiler.compile(Matcher<RelShelf, RelShelf>().top == Matcher<RelShelf, RelShelf>().spare, schema: schema)
+            _ = try FilterCompiler.compile(Projection<RelShelf, RelShelf>().top == Projection<RelShelf, RelShelf>().spare, schema: schema)
             Issue.record("expected an error")
         } catch {
             guard case .unsupportedKeyPath(let type, let field, _) = error else { Issue.record("got \(error)"); return }
@@ -899,7 +899,7 @@ struct RelationshipFilterTests {
 
     @Test
     func orderingStoredValuesThrows() throws {
-        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Matcher<RelPerson, RelPerson>().pet), .less, FilterOperand(rex)))
+        let filter = SwiftStorage.Filter<RelPerson>(.compare(FilterOperand(Projection<RelPerson, RelPerson>().pet), .less, FilterOperand(rex)))
         let error = try compileError { _ in filter }
         guard case .unsupportedKeyPath? = error else { Issue.record("got \(String(describing: error))"); return }
     }

@@ -1,12 +1,12 @@
 //
-//  Matcher+RawRepresentable.swift
+//  Projection+RawRepresentable.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/7/26.
 //
 
 // Enums are stored by raw value; `FilterOperand` encodes them, and compiling throws if the raw type isn't storable.
-extension Matcher where V: RawRepresentable & Comparable {
+extension Projection where V: RawRepresentable & Comparable {
     public static func < (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
@@ -23,10 +23,10 @@ extension Matcher where V: RawRepresentable & Comparable {
 
 // Enums can't be listed ahead of time; compiling throws if the raw type isn't storable.
 extension Sequence where Element: RawRepresentable & Equatable {
-    public func contains<T>(_ matcher: Matcher<T, Element>) -> Filter<T> { member(matcher) }
-    public func contains<T>(_ matcher: Matcher<T, Element?>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ projection: Projection<T, Element>) -> Filter<T> { member(projection) }
+    public func contains<T>(_ projection: Projection<T, Element?>) -> Filter<T> { member(projection) }
 }
 
 extension Sequence {
-    public func contains<T, W: RawRepresentable & Equatable>(_ matcher: Matcher<T, W?>) -> Filter<T> where Element == W? { member(matcher) }
+    public func contains<T, W: RawRepresentable & Equatable>(_ projection: Projection<T, W?>) -> Filter<T> where Element == W? { member(projection) }
 }

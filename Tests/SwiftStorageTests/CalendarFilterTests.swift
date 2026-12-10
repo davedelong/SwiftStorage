@@ -35,10 +35,10 @@ struct CalendarFilterTests {
 
     /// Checks that `filter` and its negation fetch what `swift` picks out of the same events.
     @discardableResult
-    private func check(_ filter: (Matcher<FixEvent, FixEvent>) -> SwiftStorage.Filter<FixEvent>, swift: (FixEvent) -> Bool,
+    private func check(_ filter: (Projection<FixEvent, FixEvent>) -> SwiftStorage.Filter<FixEvent>, swift: (FixEvent) -> Bool,
                        sourceLocation: SourceLocation = #_sourceLocation) async throws -> Int {
         let store = try await store()
-        let built = filter(Matcher())
+        let built = filter(Projection())
         let found = try await store.fetch(FixEvent.self, matching: built)
         #expect(found.map(\.id) == Self.events.filter(swift).map(\.id), sourceLocation: sourceLocation)
         #expect(try await store.fetch(FixEvent.self, matching: !built).count == Self.events.count - found.count, sourceLocation: sourceLocation)
@@ -56,7 +56,7 @@ struct CalendarFilterTests {
     @Test
     func aDayIsARange() throws {
         let day = try Date("2024-01-01T12:00:00Z", strategy: .iso8601)
-        let filter = Self.calendar("UTC").isDate(Matcher<FixEvent, FixEvent>().starts, inSameDayAs: day)
+        let filter = Self.calendar("UTC").isDate(Projection<FixEvent, FixEvent>().starts, inSameDayAs: day)
         let compiled = try FilterCompiler.compile(filter, schema: try Schema(FixEvent.self))
         #expect(try compiled.condition.sql() == "Q_FixEvent.starts >= ?1 AND Q_FixEvent.starts < ?2")
         #expect(compiled.bindings == [.real(1_704_067_200), .real(1_704_153_600)])
@@ -64,7 +64,7 @@ struct CalendarFilterTests {
 
     @Test
     func aComponentCallsSwift() throws {
-        let filter = Self.calendar("UTC").component(.month, from: Matcher<FixEvent, FixEvent>().starts) == 3
+        let filter = Self.calendar("UTC").component(.month, from: Projection<FixEvent, FixEvent>().starts) == 3
         let compiled = try FilterCompiler.compile(filter, schema: try Schema(FixEvent.self))
         #expect(try compiled.condition.sql() == "swift_call ( ?1 , Q_FixEvent.starts ) IS ?2")
     }

@@ -140,29 +140,29 @@ struct FilterTests {
         return store
     }
 
-    private func names(_ store: Store, _ filter: (Matcher<FilterPerson, FilterPerson>) -> SwiftStorage.Filter<FilterPerson>) async throws -> Array<String> {
+    private func names(_ store: Store, _ filter: (Projection<FilterPerson, FilterPerson>) -> SwiftStorage.Filter<FilterPerson>) async throws -> Array<String> {
         try await store.fetch(FilterPerson.self, where: filter).map(\.name)
     }
 
-    private func sql(_ filter: (Matcher<FilterPerson, FilterPerson>) -> SwiftStorage.Filter<FilterPerson>) throws -> (String, Array<SQLiteValue>) {
+    private func sql(_ filter: (Projection<FilterPerson, FilterPerson>) -> SwiftStorage.Filter<FilterPerson>) throws -> (String, Array<SQLiteValue>) {
         let schema = try Schema(FilterPerson.self)
-        let compiled = try FilterCompiler.compile(filter(Matcher()), schema: schema)
+        let compiled = try FilterCompiler.compile(filter(Projection()), schema: schema)
         return (try compiled.condition.sql(), compiled.bindings)
     }
 
     // The public operators reject types with no stored form at compile time; these build the node directly
     // so the compiler's runtime checks for them stay covered.
-    private func uncheckedEqual<T, V>(_ lhs: Matcher<T, V>, _ rhs: V) -> SwiftStorage.Filter<T> {
+    private func uncheckedEqual<T, V>(_ lhs: Projection<T, V>, _ rhs: V) -> SwiftStorage.Filter<T> {
         SwiftStorage.Filter(.compare(FilterOperand(lhs), .equal, FilterOperand(rhs)))
     }
 
-    private func uncheckedEqual<T, V>(_ lhs: V, _ rhs: Matcher<T, V>) -> SwiftStorage.Filter<T> {
+    private func uncheckedEqual<T, V>(_ lhs: V, _ rhs: Projection<T, V>) -> SwiftStorage.Filter<T> {
         SwiftStorage.Filter(.compare(FilterOperand(lhs), .equal, FilterOperand(rhs)))
     }
 
-    private func compileError<T>(_ type: T.Type, _ schema: SwiftStorage.Schema, _ filter: (Matcher<T, T>) -> SwiftStorage.Filter<T>) -> StoreError? {
+    private func compileError<T>(_ type: T.Type, _ schema: SwiftStorage.Schema, _ filter: (Projection<T, T>) -> SwiftStorage.Filter<T>) -> StoreError? {
         do {
-            _ = try FilterCompiler.compile(filter(Matcher()), schema: schema)
+            _ = try FilterCompiler.compile(filter(Projection()), schema: schema)
             return nil
         } catch {
             return error
@@ -201,7 +201,7 @@ struct FilterTests {
 
     @Test
     func everyPrimitiveTypeHasOperators() throws {
-        let p = Matcher<FilterEveryType, FilterEveryType>()
+        let p = Projection<FilterEveryType, FilterEveryType>()
         var filters = Array<SwiftStorage.Filter<FilterEveryType>>()
         filters += [p.bool == true, p.bool != true, true == p.bool, p.bool == p.bool, p.bool != p.bool]
         filters += [p.optionalBool == true, p.optionalBool == nil, p.optionalBool != nil, nil == p.optionalBool, p.optionalBool == p.optionalBool]
@@ -273,7 +273,7 @@ struct FilterTests {
 
     @Test
     func everyStorableTypeHasMembership() throws {
-        let p = Matcher<FilterEveryType, FilterEveryType>()
+        let p = Projection<FilterEveryType, FilterEveryType>()
         var filters = Array<SwiftStorage.Filter<FilterEveryType>>()
         filters += [[true].contains(p.bool), [true].contains(p.optionalBool), ([true, nil] as Array<Bool?>).contains(p.optionalBool)]
         filters += [[1].contains(p.int8), [1].contains(p.optionalInt8), ([1, nil] as Array<Int8?>).contains(p.optionalInt8)]
@@ -309,7 +309,7 @@ struct FilterTests {
     // enums that are their own ids fit both the enum overloads and the relationship fallback
     @Test
     func identifiableEnumsHaveMembership() throws {
-        let p = Matcher<FilterCard, FilterCard>()
+        let p = Projection<FilterCard, FilterCard>()
         let filters = [[FilterSuit.hearts].contains(p.suit), [.hearts].contains(p.suit), [.hearts].contains(p.trump),
                        ([nil, .hearts] as Array<FilterSuit?>).contains(p.trump)]
         for filter in filters {
@@ -328,13 +328,13 @@ struct FilterTests {
 
     @Test
     func memberLookupRecordsTheKeyPath() {
-        let matcher = Matcher<FilterPerson, FilterPerson>().age
-        #expect(matcher.path == [\FilterPerson.age])
+        let projection = Projection<FilterPerson, FilterPerson>().age
+        #expect(projection.path == [\FilterPerson.age])
     }
 
     @Test
     func andFlattens() {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter = p.age > 1 && p.age < 9 && p.isAdmin == true
         guard case .and(let nodes) = filter.node else { Issue.record("expected AND"); return }
         #expect(nodes.count == 3)
@@ -342,7 +342,7 @@ struct FilterTests {
 
     @Test
     func orFlattens() {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter = p.age > 1 || p.age < 9 || p.isAdmin == true
         guard case .or(let nodes) = filter.node else { Issue.record("expected OR"); return }
         #expect(nodes.count == 3)
@@ -350,7 +350,7 @@ struct FilterTests {
 
     @Test
     func mixedAndOrNests() {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter = (p.age > 1 || p.age < 9) && p.isAdmin == true
         guard case .and(let nodes) = filter.node else { Issue.record("expected AND"); return }
         #expect(nodes.count == 2)
@@ -364,7 +364,7 @@ struct FilterTests {
             guard case .compare(_, _, .value(let v)) = filter.node else { return nil }
             return v
         }
-        let base = Matcher<FilterPerson, FilterPerson>()
+        let base = Projection<FilterPerson, FilterPerson>()
         #expect(value(base.mood == .grumpy) == .text("grumpy"))
         #expect(value(base.isAdmin == true) == .integer(1))
         #expect(value(base.nickname == nil) == .null)
@@ -382,7 +382,7 @@ struct FilterTests {
 
     @Test
     func storedValuesAreCapturedAsRecords() {
-        let filter = Matcher<FilterOwner, FilterOwner>().pet == FilterPet(name: "Rex")
+        let filter = Projection<FilterOwner, FilterOwner>().pet == FilterPet(name: "Rex")
         guard case .compare(.path, .equal, .record(let type, .fields(let fields))) = filter.node else { Issue.record("got \(filter.node)"); return }
         #expect(type == TypeDescriptor.for(FilterPet.self))
         #expect(fields.map(\.0) == ["name"])
@@ -490,7 +490,7 @@ struct FilterTests {
 
     @Test
     func constantsCombineWithOtherConditions() throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter = SwiftStorage.Filter<FilterPerson>(.constant(.integer(1))) && p.age == 17
         let compiled = try FilterCompiler.compile(filter, schema: try Schema(FilterPerson.self))
         #expect(try compiled.condition.sql() == "1 AND Q_FilterPerson.age IS ?1")
@@ -682,7 +682,7 @@ struct FilterTests {
 
     @Test
     func aBoolPropertyIsTrue() throws {
-        let filter = SwiftStorage.Filter(Matcher<FilterPerson, FilterPerson>().isAdmin)
+        let filter = SwiftStorage.Filter(Projection<FilterPerson, FilterPerson>().isAdmin)
         guard case .compare(.path, .equal, .value(.integer(1))) = filter.node else { Issue.record("got \(filter.node)"); return }
         let (sql, bindings) = try sql { SwiftStorage.Filter($0.isAdmin) }
         #expect(sql == "Q_FilterPerson.isAdmin IS ?1")
@@ -698,7 +698,7 @@ struct FilterTests {
 
     @Test
     func boolPropertiesCombineWithFilters() {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         #expect(shape((p.isAdmin && p.age > 1).node) == "and(cmp, cmp)")
         #expect(shape((p.age > 1 && p.isAdmin).node) == "and(cmp, cmp)")
         #expect(shape((p.isAdmin && p.isAdmin).node) == "and(cmp, cmp)")
@@ -721,7 +721,7 @@ struct FilterTests {
 
     @Test
     func boolPropertiesFillFilterArrays() {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         #expect(shape(PersonFilter(and: [p.isAdmin, p.age > 1]).node) == "and(cmp, cmp)")
         #expect(shape(PersonFilter(and: [p.age > 1, p.isAdmin]).node) == "and(cmp, cmp)")
         #expect(shape(PersonFilter(and: [p.isAdmin, p.isAdmin]).node) == "and(cmp, cmp)")
@@ -742,12 +742,12 @@ struct FilterTests {
     }
 
     @Test
-    func boolPropertiesStayMatchersOutsideAFilterArray() {
-        // A Bool property only turns into a filter where one is needed; elsewhere it's still a matcher.
-        func isMatcher<X>(_ value: X) -> Bool { X.self == Matcher<FilterPerson, Bool>.self }
-        let p = Matcher<FilterPerson, FilterPerson>()
+    func boolPropertiesStayProjectionsOutsideAFilterArray() {
+        // A Bool property only turns into a filter where one is needed; elsewhere it's still a projection.
+        func isProjection<X>(_ value: X) -> Bool { X.self == Projection<FilterPerson, Bool>.self }
+        let p = Projection<FilterPerson, FilterPerson>()
         let inferred = p.isAdmin
-        #expect(isMatcher(inferred))
+        #expect(isProjection(inferred))
         guard case .compare(.path, .equal, .value(.integer(0))) = (!p.isAdmin).node else { Issue.record("got \((!p.isAdmin).node)"); return }
     }
 
@@ -870,7 +870,7 @@ struct FilterTests {
     @Test
     func filterValuesCanBeBuiltAheadOfTime() async throws {
         let store = try await people()
-        let teens: SwiftStorage.Filter<FilterPerson> = Matcher<FilterPerson, FilterPerson>().age < 20
+        let teens: SwiftStorage.Filter<FilterPerson> = Projection<FilterPerson, FilterPerson>().age < 20
         #expect(try await store.fetch(FilterPerson.self, matching: teens).map(\.name) == ["Bob", "Dee Dee"])
     }
 
@@ -907,7 +907,7 @@ struct FilterTests {
 
     @Test
     func andInitializerRequiresEveryFilter() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter = PersonFilter(and: [p.age == 17, p.isAdmin == true])
         #expect(shape(filter.node) == "and(cmp, cmp)")
         #expect(try await names(try await people(), filter) == ["Dee Dee"])
@@ -915,7 +915,7 @@ struct FilterTests {
 
     @Test
     func orInitializerRequiresAnyFilter() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter = PersonFilter(or: [p.age == 52, p.isAdmin == true])
         #expect(shape(filter.node) == "or(cmp, cmp)")
         #expect(try await names(try await people(), filter) == ["Ada", "cy", "Dee Dee"])
@@ -940,14 +940,14 @@ struct FilterTests {
     @Test
     func singleFilterInitializersMatchThatFilter() async throws {
         let store = try await people()
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         #expect(try await names(store, PersonFilter(and: [p.age == 17])) == ["Bob", "Dee Dee"])
         #expect(try await names(store, PersonFilter(or: [p.age == 17])) == ["Bob", "Dee Dee"])
     }
 
     @Test
     func initializersNest() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter = PersonFilter(and: [PersonFilter(or: [p.age < 18, p.isAdmin == true]), p.mood == .happy])
         #expect(shape(filter.node) == "and(or(cmp, cmp), cmp)")
         #expect(try await names(try await people(), filter) == ["Ada", "Dee Dee"])
@@ -955,7 +955,7 @@ struct FilterTests {
 
     @Test
     func andAppendsToAnExistingAnd() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         var filter: PersonFilter = p.age < 40
         filter.and(p.isAdmin == true)
         #expect(shape(filter.node) == "and(cmp, cmp)")
@@ -966,7 +966,7 @@ struct FilterTests {
 
     @Test
     func andWrapsAnOr() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         var filter = p.age == 52 || p.isAdmin == true
         filter.and(p.mood == .happy)
         #expect(shape(filter.node) == "and(or(cmp, cmp), cmp)")
@@ -975,7 +975,7 @@ struct FilterTests {
 
     @Test
     func andKeepsAnAndArgumentGrouped() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         var filter: PersonFilter = p.age == 17
         filter.and(p.isAdmin == true && p.mood == .happy)
         #expect(shape(filter.node) == "and(cmp, and(cmp, cmp))")
@@ -984,7 +984,7 @@ struct FilterTests {
 
     @Test
     func orAppendsToAnExistingOr() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         var filter: PersonFilter = p.age == 52
         filter.or(p.name == "Bob")
         #expect(shape(filter.node) == "or(cmp, cmp)")
@@ -995,7 +995,7 @@ struct FilterTests {
 
     @Test
     func orWrapsAnAnd() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         var filter = p.age == 17 && p.isAdmin == true
         filter.or(p.name == "cy")
         #expect(shape(filter.node) == "or(and(cmp, cmp), cmp)")
@@ -1005,7 +1005,7 @@ struct FilterTests {
     @Test
     func andAndOrBuildUpFromEmpty() async throws {
         let store = try await people()
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
 
         var all = PersonFilter(and: [])
         for name in ["Ada", "Bob"] { all.and(p.name != name) }
@@ -1021,7 +1021,7 @@ struct FilterTests {
     @Test
     func negateToggles() async throws {
         let store = try await people()
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         var filter: PersonFilter = p.age == 17
 
         filter.negate()
@@ -1036,7 +1036,7 @@ struct FilterTests {
     @Test
     func negatedLeavesTheOriginalAlone() async throws {
         let store = try await people()
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter: PersonFilter = p.age == 17
         let negated = filter.negated()
         #expect(shape(filter.node) == "cmp")
@@ -1047,7 +1047,7 @@ struct FilterTests {
 
     @Test
     func doubleNegationCancels() throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter: PersonFilter = !(!(p.age == 17))
         #expect(shape(filter.node) == "cmp")
         #expect(try sql { _ in filter }.0 == "Q_FilterPerson.age IS ?1")
@@ -1055,7 +1055,7 @@ struct FilterTests {
 
     @Test
     func negatingAGroupWrapsTheWholeGroup() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         var filter = PersonFilter(or: [p.age == 17, p.name == "cy"])
         filter.negate()
         #expect(shape(filter.node) == "not(or(cmp, cmp))")
@@ -1064,7 +1064,7 @@ struct FilterTests {
 
     @Test
     func negatingAnOptionalComparisonKeepsNils() async throws {
-        let p = Matcher<FilterPerson, FilterPerson>()
+        let p = Projection<FilterPerson, FilterPerson>()
         let filter = (p.nickname == "Bobby").negated()
         #expect(try await names(try await people(), filter) == ["Ada", "cy", "Dee Dee"])
     }

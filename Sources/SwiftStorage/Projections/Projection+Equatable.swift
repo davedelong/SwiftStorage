@@ -1,5 +1,5 @@
 //
-//  Matcher+Equatable.swift
+//  Projection+Equatable.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/7/26.
@@ -7,7 +7,7 @@
 
 // A primitive, or a stored type such as a relationship. Of those, an Identifiable value matches the row with its id; any other value matches
 // when every stored field does. Values holding collections are rejected when the filter runs.
-extension Matcher where V: Equatable {
+extension Projection where V: Equatable {
     public static func == (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .equal, rhs) }
     public static func == (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
     public static func == (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .equal, rhs) }
@@ -20,7 +20,7 @@ extension Matcher where V: Equatable {
 // something unstorable is rejected when the filter runs. Disfavored, so the per-type overloads win wherever they fit.
 extension Sequence where Element: Equatable {
     @_disfavoredOverload
-    public func contains<T>(_ matcher: Matcher<T, Element>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ projection: Projection<T, Element>) -> Filter<T> { member(projection) }
     @_disfavoredOverload
-    public func contains<T>(_ matcher: Matcher<T, Element?>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ projection: Projection<T, Element?>) -> Filter<T> { member(projection) }
 }

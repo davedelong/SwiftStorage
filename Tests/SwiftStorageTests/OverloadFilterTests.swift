@@ -34,7 +34,7 @@ struct OverloadOuter: Equatable { var name: String; var left: OverloadMiddle; va
 /// The less common ways of writing filters.
 struct OverloadFilterTests {
 
-    private func ids(_ items: Array<OverloadItem>, _ filter: (Matcher<OverloadItem, OverloadItem>) -> SwiftStorage.Filter<OverloadItem>) async throws -> Array<Int> {
+    private func ids(_ items: Array<OverloadItem>, _ filter: (Projection<OverloadItem, OverloadItem>) -> SwiftStorage.Filter<OverloadItem>) async throws -> Array<Int> {
         let store = try Store(schema: try Schema(OverloadItem.self), location: .memory)
         for item in items { try await store.save(item) }
         return try await store.fetch(OverloadItem.self, where: filter).map(\.id)
@@ -76,7 +76,7 @@ struct OverloadFilterTests {
                       FixPerson(id: 3, name: "R", nickname: "R", pets: [])]
         let store = try Store(schema: try Schema(FixPerson.self), location: .memory)
         for person in people { try await store.save(person) }
-        func ids(_ filter: (Matcher<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>) async throws -> Array<Int> {
+        func ids(_ filter: (Projection<FixPerson, FixPerson>) -> SwiftStorage.Filter<FixPerson>) async throws -> Array<Int> {
             try await store.fetch(FixPerson.self, where: filter).map(\.id)
         }
 
@@ -172,9 +172,9 @@ struct OverloadFilterTests {
     }
 
     @Test
-    func sqlWithAMatcherMadeOutsideTheFilter() async throws {
+    func sqlWithAProjectionMadeOutsideTheFilter() async throws {
         let store = try await Fix.store()
-        let person = Matcher<FixPerson, FixPerson>()
+        let person = Projection<FixPerson, FixPerson>()
         let filter = SwiftStorage.Filter<FixPerson>.sql("\(person.age) > \(30) AND \(person.isActive == true) AND \(person.id) IN \([1, 2])")
         #expect(try await store.fetch(FixPerson.self, matching: filter).map(\.id) == [1])
 

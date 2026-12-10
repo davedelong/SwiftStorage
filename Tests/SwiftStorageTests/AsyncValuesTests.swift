@@ -1,5 +1,5 @@
 //
-//  FetchedValuesTests.swift
+//  AsyncValuesTests.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/8/26.
@@ -22,7 +22,7 @@ struct PagePerson: Identifiable, Equatable {
     var tags = Array<String>()
 }
 
-struct FetchedValuesTests {
+struct AsyncValuesTests {
 
     private func store(_ count: Int = 25) async throws -> Store {
         let store = try Store(storing: PagePerson.self, LiveUnsendable.self, location: .memory)
@@ -38,7 +38,7 @@ struct FetchedValuesTests {
         return store
     }
 
-    private func all<T>(_ values: FetchedValues<T>, pageSize: Int? = nil) async throws -> Array<T> {
+    private func all<T>(_ values: AsyncValues<T>, pageSize: Int? = nil) async throws -> Array<T> {
         var values = values
         if let pageSize { values.pageSize = pageSize }
         var all = Array<T>()
@@ -63,20 +63,20 @@ struct FetchedValuesTests {
     @Test
     func argumentsAreTheSameAsFetching() async throws {
         let store = try await store()
-        func ids(_ values: FetchedValues<PagePerson>) async throws -> Array<Int> { try await all(values, pageSize: 2).map(\.number) }
+        func ids(_ values: AsyncValues<PagePerson>) async throws -> Array<Int> { try await all(values, pageSize: 2).map(\.number) }
 
         #expect(try await ids(store.values(sort: { $0.number.descending() }, limit: 3, offset: 1)) == [23, 22, 21])
         #expect(try await ids(store.values(where: { $0.number < 5 })) == [0, 1, 2, 3, 4])
         #expect(try await ids(store.values(sort: { $0.number.descending() }, limit: 2, where: { $0.number < 5 })) == [4, 3])
         #expect(try await ids(store.values(limit: 3, where: { $0.isActive })) == [0, 2, 4])
         #expect(try await ids(store.values(matching: Filter { $0.number > 20 }, sort: Sort.sorts { [$0.number.descending()] })) == [24, 23, 22, 21])
-        #expect(try await ids(store.values(Fetch(limit: 2, offset: 23))) == [23, 24])
+        #expect(try await ids(store.values(Query(limit: 2, offset: 23))) == [23, 24])
     }
 
     @Test(arguments: [1, 3, 4, 5, 25, 40], [0, 1, 4, 24, 25])
     func limitsAndOffsets(limit: Int, offset: Int) async throws {
         let store = try await store()
-        let fetch = Fetch(PagePerson.self, sort: { $0.number.descending() }, limit: limit, offset: offset)
+        let fetch = Query(PagePerson.self, sort: { $0.number.descending() }, limit: limit, offset: offset)
         #expect(try await all(store.values(fetch), pageSize: 4) == store.fetch(fetch))
     }
 
@@ -96,7 +96,7 @@ struct FetchedValuesTests {
     @Test(arguments: sorts.indices, [1, 2, 3, 10])
     func everySort(_ index: Int, pageSize: Int) async throws {
         let store = try await store()
-        let fetch = Fetch(PagePerson.self, matching: Filter { $0.number != 3 || $0.isActive }, sort: Self.sorts[index])
+        let fetch = Query(PagePerson.self, matching: Filter { $0.number != 3 || $0.isActive }, sort: Self.sorts[index])
         let expected = try await store.fetch(fetch)
         #expect(expected.count == 24)
         #expect(try await all(store.values(fetch), pageSize: pageSize) == expected)

@@ -12,13 +12,13 @@ import Testing
 /// Nested closures that use the value of an enclosing one.
 struct OuterFilterTests {
 
-    private let person = Matcher<FixPerson, FixPerson>()
+    private let person = Projection<FixPerson, FixPerson>()
 
     // MARK: - Capturing
 
     @Test
-    func everyMatcherIsADifferentRoot() {
-        #expect(Matcher<FixPerson, FixPerson>().root != Matcher<FixPerson, FixPerson>().root)
+    func everyProjectionIsADifferentRoot() {
+        #expect(Projection<FixPerson, FixPerson>().root != Projection<FixPerson, FixPerson>().root)
         #expect(person.pet.name.root == person.root)
         #expect(person.scores["math"].root == person.root)
     }
@@ -79,7 +79,7 @@ struct OuterFilterTests {
     }
 
     @Test
-    func aMatcherMadeOutsideTheFilter() async throws {
+    func aProjectionMadeOutsideTheFilter() async throws {
         let store = try await Fix.store()
         let filter = person.friends.contains { $0.age > person.age }
         #expect(try await store.fetch(FixPerson.self, matching: filter).map(\.id) == [4])
@@ -87,16 +87,16 @@ struct OuterFilterTests {
 
     @Test
     func aFilterBuiltAheadOfTimeAppliesToTheElement() async throws {
-        let old = Matcher<FixPerson, FixPerson>().age > 30
-        let oldPet = Matcher<FixPet, FixPet>().age > 30
+        let old = Projection<FixPerson, FixPerson>().age > 30
+        let oldPet = Projection<FixPet, FixPet>().age > 30
         #expect(try await Fix.check({ $0.friends.contains { _ in old } }, swift: { $0.friends.contains { $0.age > 30 } }) == ["José", "👨‍👩‍👧"])
         #expect(try await Fix.check({ $0.pets.contains { _ in oldPet } }, swift: { $0.pets.contains { $0.age > 30 } }) == ["José"])
         #expect(try await Fix.check({ person in old && person.pets.contains { _ in oldPet } }, swift: { $0.age > 30 && $0.pets.contains { $0.age > 30 } }) == ["José"])
     }
 
-    // MARK: - Ambiguous matchers
+    // MARK: - Ambiguous projections
 
-    /// Whether compiling `filter`, which wasn't built by a closure, throws because a matcher could mean two people.
+    /// Whether compiling `filter`, which wasn't built by a closure, throws because a projection could mean two people.
     private func isAmbiguous(_ filter: SwiftStorage.Filter<FixPerson>, sort: Array<Sort<FixPerson>> = []) throws -> Bool {
         let schema = try Schema(FixPerson.self)
         do {
@@ -108,7 +108,7 @@ struct OuterFilterTests {
     }
 
     @Test
-    func aMatcherUsedOnlyInsideASubqueryThrows() throws {
+    func aProjectionUsedOnlyInsideASubqueryThrows() throws {
         let people = Stored(FixPerson.self)
         #expect(try isAmbiguous(people.contains { $0.age > person.age }))
         #expect(try isAmbiguous(people.contains { person.age < $0.age }))
@@ -121,8 +121,8 @@ struct OuterFilterTests {
     }
 
     @Test
-    func anotherMatcherOutsideTheSubqueryDoesNotHelp() throws {
-        let other = Matcher<FixPerson, FixPerson>()
+    func anotherProjectionOutsideTheSubqueryDoesNotHelp() throws {
+        let other = Projection<FixPerson, FixPerson>()
         #expect(try isAmbiguous(other.isActive && Stored(FixPerson.self).contains { $0.age > person.age }))
         #expect(try isAmbiguous(other.friends.contains { $0.age > person.age }))
     }
@@ -142,7 +142,7 @@ struct OuterFilterTests {
     }
 
     @Test
-    func unambiguousMatchersDoNotThrow() throws {
+    func unambiguousProjectionsDoNotThrow() throws {
         let people = Stored(FixPerson.self)
         // used outside the subquery too, in the filter or a sort
         #expect(try isAmbiguous(person.isActive && people.contains { $0.age > person.age }) == false)
@@ -150,7 +150,7 @@ struct OuterFilterTests {
         #expect(try isAmbiguous(people.contains { $0.age > person.age }, sort: [person.name.ascending()]) == false)
         // the subquery is over another type
         #expect(try isAmbiguous(Stored(FixPet.self).contains { $0.age > person.age }) == false)
-        let pet = Matcher<FixPet, FixPet>()
+        let pet = Projection<FixPet, FixPet>()
         #expect(try isAmbiguous(person.pets.contains { _ in pet.age > 3 }) == false)
         // built by a closure, whose argument is the only name for the outer person
         #expect(try isAmbiguous(Filter { p in people.contains { $0.age > p.age } }) == false)
@@ -160,7 +160,7 @@ struct OuterFilterTests {
     @Test
     func sortsAreCheckedToo() throws {
         let everyone = SwiftStorage.Filter<FixPerson>(and: [])
-        let older: Matcher<FixPerson, Int> = Stored(FixPerson.self).count { $0.age > person.age }
+        let older: Projection<FixPerson, Int> = Stored(FixPerson.self).count { $0.age > person.age }
         #expect(try isAmbiguous(everyone, sort: [older.ascending()]))
         // a closure's sort isn't ambiguous, even when the filter wasn't built by one
         #expect(try isAmbiguous(everyone, sort: Sort.sorts { p in [p.friends.count { _ in person.age > 30 }.ascending()] }) == false)
@@ -168,7 +168,7 @@ struct OuterFilterTests {
 
     @Test
     func anUnrelatedTypeThrows() throws {
-        let item = Matcher<FixItem, FixItem>()
+        let item = Projection<FixItem, FixItem>()
         guard case .unsupportedKeyPath(let type, _, _)? = try Fix.error({ $0.pets.contains { pet in pet.name == item.name } }) else { Issue.record("expected an error"); return }
         #expect(ObjectIdentifier(type) == ObjectIdentifier(FixItem.self))
     }

@@ -15,7 +15,7 @@ struct SQLFilterTests {
     private typealias PersonFilter = SwiftStorage.Filter<FixPerson>
 
     /// The reason the SQL was rejected, or nil if it wasn't.
-    private func reason(_ filter: (Matcher<FixPerson, FixPerson>) -> PersonFilter) throws -> String? {
+    private func reason(_ filter: (Projection<FixPerson, FixPerson>) -> PersonFilter) throws -> String? {
         guard let error = try Fix.error(filter) else { return nil }
         guard case .invalidSQL(_, let reason) = error else { Issue.record(error); return nil }
         return reason

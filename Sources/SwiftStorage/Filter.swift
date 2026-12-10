@@ -8,7 +8,7 @@
 import Foundation
 import Synchronization
 
-/// A condition on values of `T`, built from `Matcher`s and evaluated by the database.
+/// A condition on values of `T`, built from `Projection`s and evaluated by the database.
 public struct Filter<T>: Sendable {
 
     internal var node: FilterNode
@@ -20,8 +20,8 @@ public struct Filter<T>: Sendable {
     }
 
     /// The filter `build` returns for a value of `T`.
-    internal init(_ build: (Matcher<T, T>) -> Filter<T>) {
-        let root = Matcher<T, T>()
+    internal init(_ build: (Projection<T, T>) -> Filter<T>) {
+        let root = Projection<T, T>()
         self = build(root)
         self.root = root.root
     }
@@ -55,7 +55,7 @@ public struct Filter<T>: Sendable {
         self.node = outer.node
     }
 
-    public init<U>(_ outer: Matcher<U, Bool>) {
+    public init<U>(_ outer: Projection<U, Bool>) {
         self.init(Filter<U>(outer))
     }
 
@@ -173,7 +173,7 @@ internal enum PathComponent: Sendable {
 
 /// The value a path starts from: the one being filtered, or an element of one of its collections.
 ///
-/// Every `Matcher()` is a different root, so a path written in a nested closure can start at the value of an enclosing one,
+/// Every `Projection()` is a different root, so a path written in a nested closure can start at the value of an enclosing one,
 /// even when both have the same type.
 internal struct FilterRoot: Hashable, Sendable {
 
@@ -250,8 +250,8 @@ internal indirect enum FilterOperand: Sendable {
     /// A value of a stored type, which a relationship can be compared to.
     case record(TypeDescriptor, RecordValue)
 
-    init<T, V>(_ matcher: Matcher<T, V>) {
-        self = matcher.operand
+    init<T, V>(_ projection: Projection<T, V>) {
+        self = projection.operand
     }
 
     init<V>(_ value: V) {

@@ -177,13 +177,13 @@ struct ObservedRequestTests {
         #expect(names.value?.names == ["Ann", "Cat"])
     }
 
-    // MARK: - Fetches and merging
+    // MARK: - Queries and merging
 
     @Test
-    func mergingFetches() async throws {
+    func mergingQueries() async throws {
         let store = try await store()
         try await store.save(LiveBook(id: 1, author: ann), LiveOther(id: 7))
-        let merged = store.observe(Fetch(LivePerson.self) { $0.isActive }, Fetch(LiveBook.self), Fetch(LiveOther.self)) { people, books, others in
+        let merged = store.observe(Query(LivePerson.self) { $0.isActive }, Query(LiveBook.self), Query(LiveOther.self)) { people, books, others in
             "\(people.map(\.name)) \(books.map(\.id)) \(others.map(\.id))"
         }
         try await store.settle()
@@ -195,9 +195,9 @@ struct ObservedRequestTests {
     }
 
     @Test
-    func oneFetch() async throws {
+    func oneQuery() async throws {
         let store = try await store()
-        let names = store.observe(Fetch(LivePerson.self, sort: { $0.name.descending() })) { $0.map(\.name) }
+        let names = store.observe(Query(LivePerson.self, sort: { $0.name.descending() })) { $0.map(\.name) }
         try await store.settle()
         #expect(names.value == ["Cat", "Bob", "Ann"])
     }
@@ -206,7 +206,7 @@ struct ObservedRequestTests {
     func mergingIsOnTheOwnersActor() async throws {
         let store = try await store()
         let log = MergeLog()
-        let merged = store.observe(Fetch(LivePerson.self), Fetch(LiveOther.self)) { people, others in
+        let merged = store.observe(Query(LivePerson.self), Query(LiveOther.self)) { people, others in
             MainActor.assertIsolated()
             log.count += 1
             return people.count + others.count
@@ -220,7 +220,7 @@ struct ObservedRequestTests {
     func unchangedRowsAreNotMerged() async throws {
         let store = try await store()
         let log = MergeLog()
-        let merged = store.observe(Fetch(LivePerson.self) { $0.isActive }, Fetch(LiveOther.self)) { people, _ in
+        let merged = store.observe(Query(LivePerson.self) { $0.isActive }, Query(LiveOther.self)) { people, _ in
             log.count += 1
             return RequestNames(names: people.map(\.name))
         }
@@ -247,7 +247,7 @@ struct ObservedRequestTests {
     @Test
     func fetchesOnlyWaitForWhatTheyRead() async throws {
         let store = try await store()
-        let count = store.observe(Fetch(LiveOther.self), Fetch(LiveOther.self) { $0.id > 3 }) { $0.count + $1.count }
+        let count = store.observe(Query(LiveOther.self), Query(LiveOther.self) { $0.id > 3 }) { $0.count + $1.count }
         try await store.settle()
         #expect(count.value == 0)
         #expect(try await store.wakesQueries(saving: LivePerson(id: 4, name: "Dee")) == false)
@@ -258,7 +258,7 @@ struct ObservedRequestTests {
     func mergingValuesThatAreNotSendable() async throws {
         let store = try Store(storing: LiveUnsendable.self, LiveOther.self, location: .memory)
         try await store.save(LiveUnsendable(id: 1))
-        let merged = store.observe(Fetch(LiveUnsendable.self), Fetch(LiveOther.self)) { values, _ in values }
+        let merged = store.observe(Query(LiveUnsendable.self), Query(LiveOther.self)) { values, _ in values }
         try await store.settle()
         #expect(merged.value?.map(\.id) == [1])
         let built = store.observe { try $0.fetchAll(LiveUnsendable.self) }
@@ -292,13 +292,13 @@ struct ObservedRequestTests {
     }
 
     @Test
-    func changingToFetches() async throws {
+    func changingToQueries() async throws {
         let store = try await store()
         let count = store.observe { try $0.count(of: LivePerson.self) }
         try await store.settle()
         #expect(count.value == 3)
 
-        count.setRequest(Fetch(LivePerson.self) { $0.isActive }, Fetch(LiveOther.self)) { $0.count + $1.count }
+        count.setRequest(Query(LivePerson.self) { $0.isActive }, Query(LiveOther.self)) { $0.count + $1.count }
         try await store.settle()
         #expect(count.value == 2)
         try await store.save(LiveOther(id: 1))
@@ -363,7 +363,7 @@ struct ObservedRequestTests {
     @Test
     func fetchErrors() async throws {
         let store = try await store()
-        let merged = store.observe(Fetch(LivePerson.self), Fetch(SaveShelf.self)) { $0.count + $1.count }
+        let merged = store.observe(Query(LivePerson.self), Query(SaveShelf.self)) { $0.count + $1.count }
         try await until { merged.error != nil }
         #expect(merged.isLoaded == false)
     }
@@ -374,7 +374,7 @@ struct ObservedRequestTests {
     func stopsWhenDeallocated() async throws {
         let store = try await store()
         var count: ObservedRequest<Int>? = store.observe { try $0.count(of: LivePerson.self) }
-        var merged: ObservedRequest<Int>? = store.observe(Fetch(LivePerson.self)) { $0.count }
+        var merged: ObservedRequest<Int>? = store.observe(Query(LivePerson.self)) { $0.count }
         weak let weakCount = count
         weak let weakMerged = merged
         try await store.settle(2)
@@ -399,7 +399,7 @@ struct ObservedRequestTests {
 
         func start(_ store: Store) {
             names = store.observe { try $0.fetchAll(LivePerson.self).map(\.name) }
-            unsendable = store.observe(Fetch(LiveUnsendable.self)) { $0 }
+            unsendable = store.observe(Query(LiveUnsendable.self)) { $0 }
         }
 
         var latest: Array<String> { names?.value ?? [] }
@@ -483,7 +483,7 @@ struct ObservedRequestSharingTests {
         try await store.save(SharedPerson(id: 1))
         let other = try await OtherProcess(file, like: store)
         let names = store.observe { try $0.fetchAll(SharedPerson.self).map(\.name) }
-        let merged = store.observe(Fetch(SharedPerson.self), Fetch(SharedNote.self)) { "\($0.count) \($1.count)" }
+        let merged = store.observe(Query(SharedPerson.self), Query(SharedNote.self)) { "\($0.count) \($1.count)" }
         try await until { names.value == ["name"] && merged.value == "1 0" }
 
         try other.save(SharedPerson(id: 2, name: "two"))

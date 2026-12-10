@@ -102,8 +102,8 @@ struct RangeFilterTests {
             let raw: Int
             static func < (lhs: Self, rhs: Self) -> Bool { lhs.raw < rhs.raw }
         }
-        let matcher = Matcher<FixPerson, Unstorable>(operand: .path([.property(\FixPerson.age)]))
-        guard case .unsupportedValue? = try Fix.error({ _ in (Unstorable(raw: 1)...).contains(matcher) }) else { Issue.record("expected an error"); return }
+        let projection = Projection<FixPerson, Unstorable>(operand: .path([.property(\FixPerson.age)]))
+        guard case .unsupportedValue? = try Fix.error({ _ in (Unstorable(raw: 1)...).contains(projection) }) else { Issue.record("expected an error"); return }
     }
 
     // MARK: - Elsewhere in a filter

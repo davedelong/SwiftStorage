@@ -15,11 +15,11 @@ struct SortTests {
     private typealias PersonSort = SwiftStorage.Sort<FixPerson>
 
     /// Everyone's ids (in which `fetchAll` order is 1, 2, 3, 4), sorted.
-    private func ids(@SortBuilder<FixPerson> _ sort: (Matcher<FixPerson, FixPerson>) -> Array<PersonSort>) async throws -> Array<Int> {
+    private func ids(@SortBuilder<FixPerson> _ sort: (Projection<FixPerson, FixPerson>) -> Array<PersonSort>) async throws -> Array<Int> {
         try await Fix.store().fetchAll(FixPerson.self, sort: sort).map(\.id)
     }
 
-    private func sql(@SortBuilder<FixPerson> _ sort: (Matcher<FixPerson, FixPerson>) -> Array<PersonSort>) throws -> Array<String> {
+    private func sql(@SortBuilder<FixPerson> _ sort: (Projection<FixPerson, FixPerson>) -> Array<PersonSort>) throws -> Array<String> {
         let compiled = try FilterCompiler.compile(Filter(and: []), sort: PersonSort.sorts(sort), schema: try Schema(FixPerson.self))
         return try compiled.orderBy.map { try $0.sql() }
     }
@@ -95,7 +95,7 @@ struct SortTests {
         #expect(try await ids { ($0.nickname ?? $0.name).ascending() } == [3, 1, 4, 2])
         #expect(try await ids { $0.name.count.ascending() } == [4, 1, 2, 3])
         #expect(try await ids { $0.referrers(\FixPerson.friends).count.descending() } == [1, 2, 3, 4])
-        #expect(try await ids { p in (Stored(FixPerson.self).count { $0.age < p.age } as Matcher<FixPerson, Int>).ascending() } == [2, 4, 1, 3])
+        #expect(try await ids { p in (Stored(FixPerson.self).count { $0.age < p.age } as Projection<FixPerson, Int>).ascending() } == [2, 4, 1, 3])
     }
 
     @Test
@@ -106,19 +106,19 @@ struct SortTests {
             #expect(try await ids { if byAge { $0.age.ascending() } } == expected)
         }
         #expect(try await ids { [$0.level.descending(), $0.age.ascending()] } == [4, 1, 2, 3])
-        #expect(try await ids { p in for matcher in [p.shoe, p.age] { matcher.ascending() } } == [4, 1, 3, 2])
+        #expect(try await ids { p in for projection in [p.shoe, p.age] { projection.ascending() } } == [4, 1, 3, 2])
     }
 
     @Test
     func aSortBuiltAheadOfTime() async throws {
         let store = try await Fix.store()
-        let p = Matcher<FixPerson, FixPerson>()
+        let p = Projection<FixPerson, FixPerson>()
         #expect(try await store.fetch(matching: p.isActive == true, sort: [p.age.descending()]).map(\.id) == [3, 1])
     }
 
     @Test
     func unsupportedSorts() throws {
-        func error(@SortBuilder<FixPerson> _ sort: (Matcher<FixPerson, FixPerson>) -> Array<PersonSort>) -> StoreError? {
+        func error(@SortBuilder<FixPerson> _ sort: (Projection<FixPerson, FixPerson>) -> Array<PersonSort>) -> StoreError? {
             do { _ = try sql(sort); return nil } catch { return error as? StoreError }
         }
         for error in [error { $0.address.ascending() }, error { $0.pet.ascending() }, error { $0.pets.ascending() }, error { $0.pets.first.ascending() }, error { $0.ascending() }] {

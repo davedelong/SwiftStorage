@@ -61,23 +61,23 @@ public final class ObservedRequest<Value> {
         })
     }
 
-    /// Builds the value from what different fetches find.
+    /// Builds the value from what different queries find.
     ///
     /// ```swift
-    /// feed.setRequest(Fetch(Post.self, limit: 50), Fetch(Person.self) { $0.isFollowed }) { posts, people in
+    /// feed.setRequest(Query(Post.self, limit: 50), Query(Person.self) { $0.isFollowed }) { posts, people in
     ///     Feed(posts: posts, following: people)
     /// }
     /// ```
     ///
     /// As with `Store.observe(_:isolation:merge:)`, `merge` is called on the actor this belongs to, and only when what
-    /// the fetches find has changed. The old value stays until there's a new one.
-    public func setRequest<each T>(_ fetches: repeat Fetch<each T>, merge: @escaping (repeat Array<each T>) -> Value) {
+    /// the queries find has changed. The old value stays until there's a new one.
+    public func setRequest<each T>(_ queries: repeat Query<each T>, merge: @escaping (repeat Array<each T>) -> Value) {
         let store = store
         let latest = LatestRows()
         observation.start(for: self, run: {
-            await fetchValues(repeat each fetches, from: store, since: latest)
+            await fetchValues(repeat each queries, from: store, since: latest)
         }, receive: { request, result in
-            // only ever what `fetchValues` builds for these fetches
+            // only ever what `fetchValues` builds for these queries
             request.receive(result.map { built in
                 built.map { built in
                     let arrays = (built.values as! Box<(repeat Array<each T>)>).value
@@ -101,7 +101,7 @@ public final class ObservedRequest<Value> {
     }
 }
 
-/// The rows that a fetch found, which can be compared with the ones it found before.
+/// The rows that a query found, which can be compared with the ones it found before.
 internal struct FetchedRows<T>: Sendable {
 
     let rows: LiveRows
@@ -117,7 +117,7 @@ internal struct FetchedRows<T>: Sendable {
     }
 }
 
-/// What several fetches found, without its type, which packs of types make too much for the compiler to follow through an observation.
+/// What several queries found, without its type, which packs of types make too much for the compiler to follow through an observation.
 // Unchecked because the values are freshly built, and only used by the actor they're given to.
 internal struct BuiltValues: @unchecked Sendable {
     let values: Any
@@ -129,16 +129,16 @@ private final class Box<Value> {
     init(_ value: Value) { self.value = value }
 }
 
-/// What several fetches found last time, so that they're only built again when that changes.
+/// What several queries found last time, so that they're only built again when that changes.
 // Unchecked because it's only used by an observation's task, which runs once at a time.
 private final class LatestRows: @unchecked Sendable {
     var rows: Any?
 }
 
-/// Fetches the rows for each fetch, and builds their values unless they're the same as last time.
-private func fetchValues<each T>(_ fetches: repeat Fetch<each T>, from store: Store, since latest: LatestRows) async -> LiveStep<BuiltValues> {
+/// Fetches the rows for each query, and builds their values unless they're the same as last time.
+private func fetchValues<each T>(_ queries: repeat Query<each T>, from store: Store, since latest: LatestRows) async -> LiveStep<BuiltValues> {
     let version = store.changes.version
-    let recorded = await store.readRecordingTables { reader in Box((repeat try reader.rows(each fetches))) }
+    let recorded = await store.readRecordingTables { reader in Box((repeat try reader.rows(each queries))) }
     return LiveStep(update: values(from: recorded.result, since: latest), next: (recorded.tables, version))
 }
 

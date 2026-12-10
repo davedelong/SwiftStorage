@@ -61,9 +61,9 @@ extension Store {
 
 extension Store.Transaction: StoreWriter {
 
-    public func fetch<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending Array<T> {
+    public func fetch<T>(_ query: Query<T>) throws(StoreError) -> sending Array<T> {
         // see Store.fetchAll: freshly built values share nothing with the store
-        nonisolated(unsafe) let fetched = try read { try $0.fetch(fetch) }
+        nonisolated(unsafe) let fetched = try read { try $0.fetch(query) }
         return fetched
     }
 
@@ -72,17 +72,17 @@ extension Store.Transaction: StoreWriter {
         return fetched
     }
 
-    public func first<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending T? {
-        nonisolated(unsafe) let first = try read { try $0.first(fetch) }
+    public func first<T>(_ query: Query<T>) throws(StoreError) -> sending T? {
+        nonisolated(unsafe) let first = try read { try $0.first(query) }
         return first
     }
 
-    public func count<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
-        try read { try $0.count(fetch) }
+    public func count<T>(_ query: Query<T>) throws(StoreError) -> Int {
+        try read { try $0.count(query) }
     }
 
-    public func exists<T>(_ fetch: Fetch<T>) throws(StoreError) -> Bool {
-        try read { try $0.exists(fetch) }
+    public func exists<T>(_ query: Query<T>) throws(StoreError) -> Bool {
+        try read { try $0.exists(query) }
     }
 
     public func save<S: Sequence>(contentsOf values: S) throws(StoreError) {
@@ -99,13 +99,13 @@ extension Store.Transaction: StoreWriter {
     }
 
     @discardableResult
-    public func deleteAll<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
-        try write { try $0.delete(fetch) }
+    public func deleteAll<T>(_ query: Query<T>) throws(StoreError) -> Int {
+        try write { try $0.delete(query) }
     }
 
     @discardableResult
-    public func update<T: Identifiable>(_ fetch: Fetch<T>, _ change: (inout T) throws -> Void) throws(StoreError) -> Int {
-        try write { try $0.update(fetch, change) }
+    public func update<T: Identifiable>(_ query: Query<T>, _ change: (inout T) throws -> Void) throws(StoreError) -> Int {
+        try write { try $0.update(query, change) }
     }
 
 }

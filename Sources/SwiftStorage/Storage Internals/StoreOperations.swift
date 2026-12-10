@@ -24,8 +24,8 @@ internal struct StoreOperations {
         return try fetcher.fetchAll(descriptor).map { $0 as! T }
     }
 
-    func fetch<T>(_ fetch: Fetch<T>) throws -> Array<T> {
-        let ids = try ids(fetch)
+    func fetch<T>(_ query: Query<T>) throws -> Array<T> {
+        let ids = try ids(query)
         var fetcher = ValueFetcher(schema: schema, executor: executor)
         return try fetcher.fetch(TypeDescriptor.for(T.self), ids: ids).map { $0 as! T }
     }
@@ -36,8 +36,8 @@ internal struct StoreOperations {
         return try fetcher.fetchExisting(TypeDescriptor.for(type), ids: ids).map { $0 as! T }
     }
 
-    func first<T>(_ fetch: Fetch<T>) throws -> T? {
-        var one = fetch
+    func first<T>(_ query: Query<T>) throws -> T? {
+        var one = query
         one.limit = 1
         return try self.fetch(one).first
     }
@@ -50,9 +50,9 @@ internal struct StoreOperations {
         return Int(count)
     }
 
-    func count<T>(_ fetch: Fetch<T>) throws -> Int {
-        let matching = try count(fetch.filter)
-        return min(max(0, matching - fetch.offset), fetch.limit ?? .max)
+    func count<T>(_ query: Query<T>) throws -> Int {
+        let matching = try count(query.filter)
+        return min(max(0, matching - query.offset), query.limit ?? .max)
     }
 
     func exists<T>(_ filter: Filter<T>) throws -> Bool {
@@ -63,14 +63,14 @@ internal struct StoreOperations {
         return try executor.query(try select.sql(), compiled.bindings).isEmpty == false
     }
 
-    func exists<T>(_ fetch: Fetch<T>) throws -> Bool {
+    func exists<T>(_ query: Query<T>) throws -> Bool {
         // without an offset, there's no need to count them
-        if fetch.offset == 0 { return try exists(fetch.filter) }
-        return try count(fetch) > 0
+        if query.offset == 0 { return try exists(query.filter) }
+        return try count(query) > 0
     }
 
-    private func ids<T>(_ fetch: Fetch<T>) throws -> Array<SQLiteValue> {
-        let select = try schema.idSelect(fetch)
+    private func ids<T>(_ query: Query<T>) throws -> Array<SQLiteValue> {
+        let select = try schema.idSelect(query)
         let type = TypeDescriptor.for(T.self)
         return try executor.query(select.sql, select.bindings).map { type.id(fromColumns: $0) }
     }
@@ -107,9 +107,9 @@ internal struct StoreOperations {
     /// Returns how many there were.
     // T isn't constrained, even for `delete`: an Identifiable conformance might be isolated to the caller's actor, which would
     // keep it from being used on the store's
-    func delete<T>(_ fetch: Fetch<T>) throws -> Int {
+    func delete<T>(_ query: Query<T>) throws -> Int {
         guard let table = schema.directTable(for: TypeDescriptor.for(T.self).id) else { throw StoreError.typeNotPartOfSchema(T.self) }
-        let ids = try ids(fetch)
+        let ids = try ids(query)
         var deleter = ValueDeleter(schema: schema)
         deleter.add(ids, from: table)
         try deleter.delete(using: executor)
@@ -118,9 +118,9 @@ internal struct StoreOperations {
 
     /// Returns how many there were.
     // T isn't constrained, as for `delete`
-    func update<T>(_ fetch: Fetch<T>, _ change: (inout T) throws -> Void) throws -> Int {
+    func update<T>(_ query: Query<T>, _ change: (inout T) throws -> Void) throws -> Int {
         let type = TypeDescriptor.for(T.self)
-        let ids = try ids(fetch)
+        let ids = try ids(query)
         guard type.isIdentifiable else {
             throw StoreError.cannotUpdate(T.self, reason: "it isn't Identifiable, so its row can't be found")
         }
@@ -148,10 +148,10 @@ internal struct StoreOperations {
 
 extension Schema {
 
-    /// Selects the ids of the values that `fetch` asks for.
-    internal func idSelect<T>(_ fetch: Fetch<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
+    /// Selects the ids of the values that `query` asks for.
+    internal func idSelect<T>(_ query: Query<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
         guard let table = directTable(for: TypeDescriptor.for(T.self).id) else { throw .typeNotPartOfSchema(T.self) }
-        let compiled = try FilterCompiler.compile(fetch.filter, sort: fetch.sort, schema: self)
+        let compiled = try FilterCompiler.compile(query.filter, sort: query.sort, schema: self)
         var bindings = compiled.bindings
         func bind(_ value: Int) -> SQLiteSyntax.Expression {
             bindings.append(.integer(Int64(value)))
@@ -162,9 +162,9 @@ extension Schema {
         var select = Select(selectCore: .select(resultColumns: List(columns),
                                                 source: .from(from: compiled.from, where: compiled.condition)))
         select.orderBy = OrderBy(terms: List(compiled.orderBy + [OrderingTerm(expression: .columnName(nil, table.tableName, "rowid"))]))
-        if fetch.limit != nil || fetch.offset > 0 {
+        if query.limit != nil || query.offset > 0 {
             // there's no OFFSET without a LIMIT; a negative one is no limit
-            select.limit = Limit(limit: bind(fetch.limit ?? -1), offset: fetch.offset > 0 ? .offset(bind(fetch.offset)) : nil)
+            select.limit = Limit(limit: bind(query.limit ?? -1), offset: query.offset > 0 ? .offset(bind(query.offset)) : nil)
         }
         do {
             return (try select.sql(), bindings)

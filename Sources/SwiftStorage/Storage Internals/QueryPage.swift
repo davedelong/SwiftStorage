@@ -1,5 +1,5 @@
 //
-//  FetchPage.swift
+//  QueryPage.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/8/26.
@@ -7,41 +7,41 @@
 
 import SQLiteSyntax
 
-/// Where a row is among everything a fetch asks for.
-internal struct FetchPosition: Sendable {
+/// Where a row is among everything a query asks for.
+internal struct QueryPosition: Sendable {
     /// What the row is sorted by.
     let sort: Array<SQLiteValue>
     let rowid: SQLiteValue
 }
 
-/// Some of the values that a fetch asks for.
-internal struct FetchPage<T> {
+/// Some of the values that a query asks for.
+internal struct QueryPage<T> {
     let values: Array<T>
     /// The position of the last one; nil if there aren't any.
-    let end: FetchPosition?
+    let end: QueryPosition?
 }
 
 extension StoreOperations {
 
-    /// Up to `count` of the values `fetch` asks for, starting after `position`, or from its offset.
-    func page<T>(of fetch: Fetch<T>, after position: FetchPosition?, count: Int) throws -> FetchPage<T> {
-        let select = try schema.pageSelect(fetch, after: position, count: count)
+    /// Up to `count` of the values `query` asks for, starting after `position`, or from its offset.
+    func page<T>(of query: Query<T>, after position: QueryPosition?, count: Int) throws -> QueryPage<T> {
+        let select = try schema.pageSelect(query, after: position, count: count)
         let rows = try executor.query(select.sql, select.bindings)
 
         let type = TypeDescriptor.for(T.self)
         let idCount = type.idColumns("id").count
         var fetcher = ValueFetcher(schema: schema, executor: executor)
         let values = try fetcher.fetch(type, ids: rows.map { type.id(fromColumns: $0.prefix(idCount)) }).map { $0 as! T }
-        return FetchPage(values: values, end: rows.last.map { FetchPosition(sort: Array($0.dropFirst(idCount + 1)), rowid: $0[idCount]) })
+        return QueryPage(values: values, end: rows.last.map { QueryPosition(sort: Array($0.dropFirst(idCount + 1)), rowid: $0[idCount]) })
     }
 }
 
 extension Schema {
 
     /// Selects the id of each value on a page, followed by its position.
-    fileprivate func pageSelect<T>(_ fetch: Fetch<T>, after position: FetchPosition?, count: Int) throws -> (sql: String, bindings: Array<SQLiteValue>) {
+    fileprivate func pageSelect<T>(_ query: Query<T>, after position: QueryPosition?, count: Int) throws -> (sql: String, bindings: Array<SQLiteValue>) {
         guard let table = directTable(for: TypeDescriptor.for(T.self).id) else { throw StoreError.typeNotPartOfSchema(T.self) }
-        let compiled = try FilterCompiler.compile(fetch.filter, sort: fetch.sort, schema: self)
+        let compiled = try FilterCompiler.compile(query.filter, sort: query.sort, schema: self)
         var bindings = compiled.bindings
         func bind(_ value: SQLiteValue) -> Expression {
             bindings.append(value)
@@ -65,7 +65,7 @@ extension Schema {
         var select = Select(selectCore: .select(resultColumns: List(columns.map { .expression(expression: $0) }),
                                                 source: .from(from: compiled.from, where: condition)))
         select.orderBy = OrderBy(terms: List(compiled.orderBy + [OrderingTerm(expression: rowid)]))
-        let offset = position == nil ? fetch.offset : 0
+        let offset = position == nil ? query.offset : 0
         select.limit = Limit(limit: bind(.integer(Int64(count))), offset: offset > 0 ? .offset(bind(.integer(Int64(offset)))) : nil)
         return (try select.sql(), bindings)
     }

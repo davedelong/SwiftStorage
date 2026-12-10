@@ -19,7 +19,7 @@ struct OperatorRow<V: Sendable>: Identifiable, Sendable {
 /// The comparison operators, with every type that can be stored.
 struct OperatorFilterTests {
 
-    private typealias Match<V: Sendable> = (Matcher<OperatorRow<V>, OperatorRow<V>>) -> SwiftStorage.Filter<OperatorRow<V>>
+    private typealias Match<V: Sendable> = (Projection<OperatorRow<V>, OperatorRow<V>>) -> SwiftStorage.Filter<OperatorRow<V>>
 
     /// The ways to write a comparison: a property with a value, a value with a property, and two properties.
     private typealias Forms<V: Sendable> = (Match<V>, Match<V>, Match<V>)

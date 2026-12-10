@@ -25,9 +25,9 @@ extension Store {
     /// ```
     ///
     /// Ties are in the same order as `fetchAll(_:)`.
-    nonisolated(nonsending) public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+    nonisolated(nonsending) public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                                                     limit: Int? = nil, offset: Int = 0) async throws(StoreError) -> sending Array<T> {
-        try await fetch(Fetch(type, sort: sort, limit: limit, offset: offset))
+        try await fetch(Query(type, sort: sort, limit: limit, offset: offset))
     }
 
     /// The stored values of `type` that `filter` matches, in the same order as `fetchAll(_:)` unless they're sorted.
@@ -46,10 +46,10 @@ extension Store {
     ///   - sort: What to sort by. Ties are in the same order as `fetchAll(_:)`.
     ///   - limit: The most values to fetch, which must be at least 1; nil for no limit.
     ///   - offset: How many values to skip first.
-    nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+    nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                                                  limit: Int? = nil, offset: Int = 0,
-                                                 where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
-        try await fetch(Fetch(type, sort: sort, limit: limit, offset: offset, where: filter))
+                                                 where filter: (Projection<T, T>) -> Filter<T>) async throws(StoreError) -> sending Array<T> {
+        try await fetch(Query(type, sort: sort, limit: limit, offset: offset, where: filter))
     }
 
     /// The stored values of `type` whose Bool property is true.
@@ -57,26 +57,26 @@ extension Store {
     /// ```swift
     /// try await store.fetch(Person.self) { $0.isActive }
     /// ```
-    nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+    nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                                                  limit: Int? = nil, offset: Int = 0,
-                                                 where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> sending Array<T> {
-        try await fetch(Fetch(type, sort: sort, limit: limit, offset: offset, where: filter))
+                                                 where filter: (Projection<T, T>) -> Projection<T, Bool>) async throws(StoreError) -> sending Array<T> {
+        try await fetch(Query(type, sort: sort, limit: limit, offset: offset, where: filter))
     }
 
     /// The stored values of `type` that `filter` matches.
     nonisolated public func fetch<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = [],
                          limit: Int? = nil, offset: Int = 0) async throws(StoreError) -> sending Array<T> {
-        try await fetch(Fetch(type, matching: filter, sort: sort, limit: limit, offset: offset))
+        try await fetch(Query(type, matching: filter, sort: sort, limit: limit, offset: offset))
     }
 
-    /// The stored values that `fetch` asks for.
+    /// The stored values that `query` asks for.
     ///
     /// ```swift
-    /// let adults = Fetch(Person.self, sort: { $0.lastName.ascending() }) { $0.age >= 18 }
+    /// let adults = Query(Person.self, sort: { $0.lastName.ascending() }) { $0.age >= 18 }
     /// try await store.fetch(adults)
     /// ```
-    nonisolated public func fetch<T>(_ fetch: Fetch<T>) async throws(StoreError) -> sending Array<T> {
-        try await readOperations { try $0.fetch(fetch) }
+    nonisolated public func fetch<T>(_ query: Query<T>) async throws(StoreError) -> sending Array<T> {
+        try await readOperations { try $0.fetch(query) }
     }
 
     /// The stored value of `type` with this id; nil if there isn't one.
@@ -111,8 +111,8 @@ extension Store {
     /// ```swift
     /// let newest = try await store.first(Post.self) { $0.created.descending() }
     /// ```
-    nonisolated(nonsending) public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] }) async throws(StoreError) -> sending T? {
-        try await first(Fetch(type, sort: sort))
+    nonisolated(nonsending) public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] }) async throws(StoreError) -> sending T? {
+        try await first(Query(type, sort: sort))
     }
 
     /// The first stored value of `type` that `filter` matches, in the order given by `sort`; nil if it doesn't match any.
@@ -120,21 +120,21 @@ extension Store {
     /// ```swift
     /// let newest = try await store.first(Post.self, sort: { $0.created.descending() }, where: { $0.author.id == person.id })
     /// ```
-    nonisolated(nonsending) public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
-                                                 where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> sending T? {
-        try await first(Fetch(type, sort: sort, where: filter))
+    nonisolated(nonsending) public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
+                                                 where filter: (Projection<T, T>) -> Filter<T>) async throws(StoreError) -> sending T? {
+        try await first(Query(type, sort: sort, where: filter))
     }
-    nonisolated(nonsending) public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
-                                                 where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> sending T? {
-        try await first(Fetch(type, sort: sort, where: filter))
+    nonisolated(nonsending) public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
+                                                 where filter: (Projection<T, T>) -> Projection<T, Bool>) async throws(StoreError) -> sending T? {
+        try await first(Query(type, sort: sort, where: filter))
     }
     nonisolated public func first<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = []) async throws(StoreError) -> sending T? {
-        try await first(Fetch(type, matching: filter, sort: sort))
+        try await first(Query(type, matching: filter, sort: sort))
     }
 
-    /// The first of the stored values that `fetch` asks for; nil if there aren't any.
-    nonisolated public func first<T>(_ fetch: Fetch<T>) async throws(StoreError) -> sending T? {
-        try await readOperations { try $0.first(fetch) }
+    /// The first of the stored values that `query` asks for; nil if there aren't any.
+    nonisolated public func first<T>(_ query: Query<T>) async throws(StoreError) -> sending T? {
+        try await readOperations { try $0.first(query) }
     }
 
     /// The number of stored values of `type` that `filter` matches, without fetching them.
@@ -142,10 +142,10 @@ extension Store {
     /// ```swift
     /// try await store.count(Person.self) { $0.age >= 18 }
     /// ```
-    nonisolated(nonsending) public func count<T>(of type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
+    nonisolated(nonsending) public func count<T>(of type: T.Type = T.self, where filter: (Projection<T, T>) -> Filter<T>) async throws(StoreError) -> Int {
         try await count(of: type, matching: Filter(filter))
     }
-    nonisolated(nonsending) public func count<T>(of type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Int {
+    nonisolated(nonsending) public func count<T>(of type: T.Type = T.self, where filter: (Projection<T, T>) -> Projection<T, Bool>) async throws(StoreError) -> Int {
         try await count(of: type, matching: Filter<T> { Filter(filter($0)) })
     }
 
@@ -154,9 +154,9 @@ extension Store {
         try await readOperations { try $0.count(filter) }
     }
 
-    /// The number of values that fetching `fetch` would return, without fetching them.
-    nonisolated public func count<T>(_ fetch: Fetch<T>) async throws(StoreError) -> Int {
-        try await readOperations { try $0.count(fetch) }
+    /// The number of values that fetching `query` would return, without fetching them.
+    nonisolated public func count<T>(_ query: Query<T>) async throws(StoreError) -> Int {
+        try await readOperations { try $0.count(query) }
     }
 
     /// Whether `filter` matches any stored value of `type`.
@@ -164,10 +164,10 @@ extension Store {
     /// ```swift
     /// try await store.exists(Person.self) { $0.email == address }
     /// ```
-    nonisolated(nonsending) public func exists<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>) async throws(StoreError) -> Bool {
+    nonisolated(nonsending) public func exists<T>(_ type: T.Type = T.self, where filter: (Projection<T, T>) -> Filter<T>) async throws(StoreError) -> Bool {
         try await exists(type, matching: Filter(filter))
     }
-    nonisolated(nonsending) public func exists<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) async throws(StoreError) -> Bool {
+    nonisolated(nonsending) public func exists<T>(_ type: T.Type = T.self, where filter: (Projection<T, T>) -> Projection<T, Bool>) async throws(StoreError) -> Bool {
         try await exists(type, matching: Filter<T> { Filter(filter($0)) })
     }
 
@@ -176,14 +176,14 @@ extension Store {
         try await readOperations { try $0.exists(filter) }
     }
 
-    /// Whether fetching `fetch` would return any values.
-    nonisolated public func exists<T>(_ fetch: Fetch<T>) async throws(StoreError) -> Bool {
-        try await readOperations { try $0.exists(fetch) }
+    /// Whether fetching `query` would return any values.
+    nonisolated public func exists<T>(_ query: Query<T>) async throws(StoreError) -> Bool {
+        try await readOperations { try $0.exists(query) }
     }
 
-    /// Selects the ids of the values that `fetch` asks for.
-    nonisolated internal func idSelect<T>(_ fetch: Fetch<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
-        try schema.idSelect(fetch)
+    /// Selects the ids of the values that `query` asks for.
+    nonisolated internal func idSelect<T>(_ query: Query<T>) throws(StoreError) -> (sql: String, bindings: Array<SQLiteValue>) {
+        try schema.idSelect(query)
     }
 
 }

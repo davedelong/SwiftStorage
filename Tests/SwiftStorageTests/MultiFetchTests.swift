@@ -52,29 +52,29 @@ struct MultiFetchTests {
     // MARK: - Without merging
 
     @Test
-    func oneFetchIsAnOrdinaryFetch() async throws {
+    func oneQueryIsAnOrdinaryFetch() async throws {
         let store = try await store()
-        let people: Array<MultiPerson> = try await store.fetch(Fetch(MultiPerson.self))
+        let people: Array<MultiPerson> = try await store.fetch(Query(MultiPerson.self))
         #expect(people == [ann, bob])
     }
 
     @Test
-    func twoFetches() async throws {
+    func twoQueries() async throws {
         let store = try await store()
-        let (people, posts) = try await store.fetch(Fetch(MultiPerson.self, sort: { $0.name.descending() }), Fetch(MultiPost.self) { $0.author.id == 1 })
+        let (people, posts) = try await store.fetch(Query(MultiPerson.self, sort: { $0.name.descending() }), Query(MultiPost.self) { $0.author.id == 1 })
         #expect(people == [bob, ann])
         #expect(posts.map(\.title) == ["one"])
     }
 
     @Test
-    func threeAndFourFetches() async throws {
+    func threeAndFourQueries() async throws {
         let store = try await store()
-        let (people, posts, tags) = try await store.fetch(Fetch(MultiPerson.self), Fetch(MultiPost.self, limit: 1), Fetch(MultiTag.self))
+        let (people, posts, tags) = try await store.fetch(Query(MultiPerson.self), Query(MultiPost.self, limit: 1), Query(MultiTag.self))
         #expect(people.count == 2)
         #expect(posts.map(\.id) == [1])
         #expect(tags == [MultiTag(name: "swift")])
 
-        let (a, b, c, d) = try await store.fetch(Fetch(MultiPerson.self), Fetch(MultiPost.self), Fetch(MultiTag.self), Fetch(MultiNote.self))
+        let (a, b, c, d) = try await store.fetch(Query(MultiPerson.self), Query(MultiPost.self), Query(MultiTag.self), Query(MultiNote.self))
         #expect(a.count == 2)
         #expect(b.count == 2)
         #expect(c.count == 1)
@@ -84,7 +84,7 @@ struct MultiFetchTests {
     @Test
     func theSameTypeMoreThanOnce() async throws {
         let store = try await store()
-        let (first, second) = try await store.fetch(Fetch(MultiPerson.self) { $0.id == 1 }, Fetch(MultiPerson.self) { $0.id == 2 })
+        let (first, second) = try await store.fetch(Query(MultiPerson.self) { $0.id == 1 }, Query(MultiPerson.self) { $0.id == 2 })
         #expect(first == [ann])
         #expect(second == [bob])
     }
@@ -92,16 +92,16 @@ struct MultiFetchTests {
     // MARK: - Merging
 
     @Test
-    func mergingOneFetch() async throws {
+    func mergingOneQuery() async throws {
         let store = try await store()
-        let names = try await store.fetch(Fetch(MultiPerson.self)) { people in people.map(\.name).joined(separator: ",") }
+        let names = try await store.fetch(Query(MultiPerson.self)) { people in people.map(\.name).joined(separator: ",") }
         #expect(names == "Ann,Bob")
     }
 
     @Test
-    func mergingSeveralFetches() async throws {
+    func mergingSeveralQueries() async throws {
         let store = try await store(.file(folder.appending(path: "store.db")))
-        let byAuthor = try await store.fetch(Fetch(MultiPerson.self), Fetch(MultiPost.self), Fetch(MultiTag.self)) { people, posts, tags in
+        let byAuthor = try await store.fetch(Query(MultiPerson.self), Query(MultiPost.self), Query(MultiTag.self)) { people, posts, tags in
             Dictionary(uniqueKeysWithValues: people.map { person in
                 (person.name, posts.filter { $0.author.id == person.id }.map(\.title) + tags.map(\.name))
             })
@@ -113,7 +113,7 @@ struct MultiFetchTests {
     func mergingIsOnTheCallersActor() async throws {
         let store = try await store()
         let feed = Feed()
-        let merged = try await store.fetch(Fetch(MultiPost.self), Fetch(MultiPerson.self)) { posts, people in
+        let merged = try await store.fetch(Query(MultiPost.self), Query(MultiPerson.self)) { posts, people in
             MainActor.assertIsolated()
             // it can use the caller's state, which isn't Sendable
             feed.posts = posts.map(\.title)
@@ -131,10 +131,10 @@ struct MultiFetchTests {
     func mergingValuesThatAreNotSendable() async throws {
         let store = try Store(storing: LiveUnsendable.self, MultiTag.self, location: .memory)
         try await store.save(LiveUnsendable(id: 3), MultiTag(name: "x"))
-        let (values, tags) = try await store.fetch(Fetch(LiveUnsendable.self), Fetch(MultiTag.self))
+        let (values, tags) = try await store.fetch(Query(LiveUnsendable.self), Query(MultiTag.self))
         #expect(values.map(\.id) == [3])
         #expect(tags.count == 1)
-        let merged = try await store.fetch(Fetch(LiveUnsendable.self), Fetch(MultiTag.self)) { values, _ in values }
+        let merged = try await store.fetch(Query(LiveUnsendable.self), Query(MultiTag.self)) { values, _ in values }
         #expect(merged.map(\.id) == [3])
     }
 
@@ -144,13 +144,13 @@ struct MultiFetchTests {
     func mergeErrorsAreStoreErrors() async throws {
         let store = try await store()
         await #expect {
-            try await store.fetch(Fetch(MultiPerson.self), Fetch(MultiTag.self)) { _, _ in throw MultiFailure(number: 2) }
+            try await store.fetch(Query(MultiPerson.self), Query(MultiTag.self)) { _, _ in throw MultiFailure(number: 2) }
         } throws: { error in
             if case .unknown(let error)? = error as? StoreError { return error as? MultiFailure == MultiFailure(number: 2) }
             return false
         }
         await #expect {
-            try await store.fetch(Fetch(MultiPerson.self)) { _ in throw StoreError.destroyed }
+            try await store.fetch(Query(MultiPerson.self)) { _ in throw StoreError.destroyed }
         } throws: { error in
             if case .destroyed? = error as? StoreError { return true }
             return false
@@ -162,12 +162,12 @@ struct MultiFetchTests {
         let store = try await store()
         var merged = false
         await #expect {
-            try await store.fetch(Fetch(MultiPerson.self), Fetch(SaveShelf.self)) { _, _ in merged = true }
+            try await store.fetch(Query(MultiPerson.self), Query(SaveShelf.self)) { _, _ in merged = true }
         } throws: { error in
             if case .typeNotPartOfSchema(let type)? = error as? StoreError { return isEqual(type, SaveShelf.self) }
             return false
         }
         #expect(merged == false)
-        await #expect(throws: StoreError.self) { try await store.fetch(Fetch(MultiPerson.self), Fetch(SaveShelf.self)) }
+        await #expect(throws: StoreError.self) { try await store.fetch(Query(MultiPerson.self), Query(SaveShelf.self)) }
     }
 }

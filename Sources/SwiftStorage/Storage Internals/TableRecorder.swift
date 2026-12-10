@@ -42,10 +42,10 @@ internal final class TableRecorder {
         self.cache = cache
     }
 
-    /// Records what fetching `fetch` reads: the tables its filter and sort read, and if `values`, the tables holding its values.
-    func record<T>(_ fetch: Fetch<T>, values: Bool, using operations: StoreOperations) throws(StoreError) {
+    /// Records what fetching `query` reads: the tables its filter and sort read, and if `values`, the tables holding its values.
+    func record<T>(_ query: Query<T>, values: Bool, using operations: StoreOperations) throws(StoreError) {
         // counting reads the same tables as fetching, apart from sorting and the values themselves
-        let select = try operations.schema.idSelect(values ? fetch : Fetch(matching: fetch.filter))
+        let select = try operations.schema.idSelect(values ? query : Query(matching: query.filter))
         do {
             tables.formUnion(try cache.tables(readBy: select.sql, using: operations.executor))
         } catch {

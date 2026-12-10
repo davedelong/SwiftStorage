@@ -21,13 +21,13 @@
 /// Only the store's own types conform: it's how they share their methods, not something for other types to adopt.
 public protocol StoreReader: ~Copyable {
 
-    /// The stored values that `fetch` asks for.
+    /// The stored values that `query` asks for.
     ///
     /// ```swift
-    /// let adults = Fetch(Person.self, sort: { $0.lastName.ascending() }) { $0.age >= 18 }
+    /// let adults = Query(Person.self, sort: { $0.lastName.ascending() }) { $0.age >= 18 }
     /// try reader.fetch(adults)
     /// ```
-    func fetch<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending Array<T>
+    func fetch<T>(_ query: Query<T>) throws(StoreError) -> sending Array<T>
 
     /// The stored values of `type` with these ids, in the same order as the ids.
     ///
@@ -38,14 +38,14 @@ public protocol StoreReader: ~Copyable {
     /// Ids that aren't stored are skipped, and a repeated id's value is only fetched once.
     func fetch<T: Identifiable>(_ type: T.Type, ids: some Sequence<T.ID>) throws(StoreError) -> sending Array<T>
 
-    /// The first of the stored values that `fetch` asks for; nil if there aren't any.
-    func first<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending T?
+    /// The first of the stored values that `query` asks for; nil if there aren't any.
+    func first<T>(_ query: Query<T>) throws(StoreError) -> sending T?
 
-    /// The number of values that fetching `fetch` would return, without fetching them.
-    func count<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int
+    /// The number of values that fetching `query` would return, without fetching them.
+    func count<T>(_ query: Query<T>) throws(StoreError) -> Int
 
-    /// Whether fetching `fetch` would return any values.
-    func exists<T>(_ fetch: Fetch<T>) throws(StoreError) -> Bool
+    /// Whether fetching `query` would return any values.
+    func exists<T>(_ query: Query<T>) throws(StoreError) -> Bool
 }
 
 // MARK: - Fetching
@@ -57,9 +57,9 @@ extension StoreReader where Self: ~Copyable {
     /// ```swift
     /// try reader.fetchAll(Person.self, sort: { $0.lastName.ascending() }, limit: 20)
     /// ```
-    public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+    public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                             limit: Int? = nil, offset: Int = 0) throws(StoreError) -> sending Array<T> {
-        try fetch(Fetch(type, sort: sort, limit: limit, offset: offset))
+        try fetch(Query(type, sort: sort, limit: limit, offset: offset))
     }
 
     /// The stored values of `type` that `filter` matches, as `Store.fetch(_:sort:limit:offset:where:)` fetches them.
@@ -67,10 +67,10 @@ extension StoreReader where Self: ~Copyable {
     /// ```swift
     /// try reader.fetch(Person.self, sort: { $0.age.descending() }) { $0.age >= 18 }
     /// ```
-    public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+    public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                          limit: Int? = nil, offset: Int = 0,
-                         where filter: (Matcher<T, T>) -> Filter<T>) throws(StoreError) -> sending Array<T> {
-        try fetch(Fetch(type, sort: sort, limit: limit, offset: offset, where: filter))
+                         where filter: (Projection<T, T>) -> Filter<T>) throws(StoreError) -> sending Array<T> {
+        try fetch(Query(type, sort: sort, limit: limit, offset: offset, where: filter))
     }
 
     /// The stored values of `type` whose Bool property is true.
@@ -78,16 +78,16 @@ extension StoreReader where Self: ~Copyable {
     /// ```swift
     /// try reader.fetch(Person.self) { $0.isActive }
     /// ```
-    public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+    public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                          limit: Int? = nil, offset: Int = 0,
-                         where filter: (Matcher<T, T>) -> Matcher<T, Bool>) throws(StoreError) -> sending Array<T> {
-        try fetch(Fetch(type, sort: sort, limit: limit, offset: offset, where: filter))
+                         where filter: (Projection<T, T>) -> Projection<T, Bool>) throws(StoreError) -> sending Array<T> {
+        try fetch(Query(type, sort: sort, limit: limit, offset: offset, where: filter))
     }
 
     /// The stored values of `type` that `filter` matches.
     public func fetch<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = [],
                          limit: Int? = nil, offset: Int = 0) throws(StoreError) -> sending Array<T> {
-        try fetch(Fetch(type, matching: filter, sort: sort, limit: limit, offset: offset))
+        try fetch(Query(type, matching: filter, sort: sort, limit: limit, offset: offset))
     }
 
     /// The stored value of `type` with this id; nil if there isn't one.
@@ -104,8 +104,8 @@ extension StoreReader where Self: ~Copyable {
     /// ```swift
     /// let newest = try reader.first(Post.self) { $0.created.descending() }
     /// ```
-    public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] }) throws(StoreError) -> sending T? {
-        try first(Fetch(type, sort: sort))
+    public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] }) throws(StoreError) -> sending T? {
+        try first(Query(type, sort: sort))
     }
 
     /// The first stored value of `type` that `filter` matches, in the order given by `sort`; nil if it doesn't match any.
@@ -113,16 +113,16 @@ extension StoreReader where Self: ~Copyable {
     /// ```swift
     /// let newest = try reader.first(Post.self, sort: { $0.created.descending() }, where: { $0.author.id == person.id })
     /// ```
-    public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
-                         where filter: (Matcher<T, T>) -> Filter<T>) throws(StoreError) -> sending T? {
-        try first(Fetch(type, sort: sort, where: filter))
+    public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
+                         where filter: (Projection<T, T>) -> Filter<T>) throws(StoreError) -> sending T? {
+        try first(Query(type, sort: sort, where: filter))
     }
-    public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
-                         where filter: (Matcher<T, T>) -> Matcher<T, Bool>) throws(StoreError) -> sending T? {
-        try first(Fetch(type, sort: sort, where: filter))
+    public func first<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
+                         where filter: (Projection<T, T>) -> Projection<T, Bool>) throws(StoreError) -> sending T? {
+        try first(Query(type, sort: sort, where: filter))
     }
     public func first<T>(_ type: T.Type = T.self, matching filter: Filter<T>, sort: Array<Sort<T>> = []) throws(StoreError) -> sending T? {
-        try first(Fetch(type, matching: filter, sort: sort))
+        try first(Query(type, matching: filter, sort: sort))
     }
 
 }
@@ -136,16 +136,16 @@ extension StoreReader where Self: ~Copyable {
     /// ```swift
     /// try reader.count(of: Person.self) { $0.age >= 18 }
     /// ```
-    public func count<T>(of type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>) throws(StoreError) -> Int {
+    public func count<T>(of type: T.Type = T.self, where filter: (Projection<T, T>) -> Filter<T>) throws(StoreError) -> Int {
         try count(of: type, matching: Filter(filter))
     }
-    public func count<T>(of type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) throws(StoreError) -> Int {
+    public func count<T>(of type: T.Type = T.self, where filter: (Projection<T, T>) -> Projection<T, Bool>) throws(StoreError) -> Int {
         try count(of: type, matching: Filter { Filter(filter($0)) })
     }
 
     /// The number of stored values of `type`, or of just the ones `filter` matches.
     public func count<T>(of type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) throws(StoreError) -> Int {
-        try count(Fetch(type, matching: filter))
+        try count(Query(type, matching: filter))
     }
 
     /// Whether `filter` matches any stored value of `type`.
@@ -153,16 +153,16 @@ extension StoreReader where Self: ~Copyable {
     /// ```swift
     /// try reader.exists(Person.self) { $0.email == address }
     /// ```
-    public func exists<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>) throws(StoreError) -> Bool {
+    public func exists<T>(_ type: T.Type = T.self, where filter: (Projection<T, T>) -> Filter<T>) throws(StoreError) -> Bool {
         try exists(type, matching: Filter(filter))
     }
-    public func exists<T>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) throws(StoreError) -> Bool {
+    public func exists<T>(_ type: T.Type = T.self, where filter: (Projection<T, T>) -> Projection<T, Bool>) throws(StoreError) -> Bool {
         try exists(type, matching: Filter { Filter(filter($0)) })
     }
 
     /// Whether there's any stored value of `type`, or any that `filter` matches.
     public func exists<T>(_ type: T.Type = T.self, matching filter: Filter<T> = Filter(and: [])) throws(StoreError) -> Bool {
-        try exists(Fetch(type, matching: filter))
+        try exists(Query(type, matching: filter))
     }
 
 }

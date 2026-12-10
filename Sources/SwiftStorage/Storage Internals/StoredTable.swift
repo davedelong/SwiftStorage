@@ -129,8 +129,8 @@ internal struct StoredTable: Identifiable {
     /// Inserts `rowCount` rows, binding `insertNames` for each in turn.
     func insert(rowCount: Int) -> InsertStatement {
         let names = insertNames
-        let row = Values.ValuesElement(expressions: List(names.map { _ in Expression.bindParameter(.next) }))
-        var source = InsertStatement.Source.rows(values: .values(Values(values: List(Array(repeating: row, count: rowCount)))))
+        let row = SQLiteSyntax.Values.ValuesElement(expressions: List(names.map { _ in Expression.bindParameter(.next) }))
+        var source = InsertStatement.Source.rows(values: .values(SQLiteSyntax.Values(values: List(Array(repeating: row, count: rowCount)))))
         
         // an Identifiable's id says which row it is, so saving it again updates that row.
         // DO UPDATE rather than REPLACE: REPLACE deletes the old row first, and the delete would cascade to everything referencing it.

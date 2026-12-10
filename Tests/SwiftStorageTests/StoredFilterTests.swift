@@ -44,7 +44,7 @@ struct StoredFilterTests {
     }
 
     /// Checks `filter` and its negation against Swift, and returns the matches' names.
-    private func check(_ filter: (Matcher<StoredPlayer, StoredPlayer>) -> SwiftStorage.Filter<StoredPlayer>, swift: (StoredPlayer) -> Bool,
+    private func check(_ filter: (Projection<StoredPlayer, StoredPlayer>) -> SwiftStorage.Filter<StoredPlayer>, swift: (StoredPlayer) -> Bool,
                        sourceLocation: SourceLocation = #_sourceLocation) async throws -> Array<String> {
         let store = try await store()
         let found = try await store.fetch(StoredPlayer.self) { filter($0) }
@@ -224,10 +224,10 @@ struct StoredFilterTests {
     }
 
     @Test
-    func aFilterBuiltWithAMatcher() async throws {
+    func aFilterBuiltWithAProjection() async throws {
         // p is only known to be the outer person because of its use outside the closure, wherever that is
         let store = try await Fix.store()
-        let p = Matcher<FixPerson, FixPerson>()
+        let p = Projection<FixPerson, FixPerson>()
         let older: SwiftStorage.Filter<FixPerson> = Stored(FixPerson.self).contains { $0.age > p.age }
         #expect(try await store.fetch(matching: older && p.name != "Ann").map(\.name) == ["ben", "👨‍👩‍👧"])
         #expect(try await store.fetch(matching: p.name != "Ann" && older).map(\.name) == ["ben", "👨‍👩‍👧"])

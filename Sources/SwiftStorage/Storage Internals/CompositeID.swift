@@ -126,8 +126,8 @@ extension Expression {
         if columns.count == 1 {
             return .inExpression(.columnName(nil, nil, columns[0]), negated: false, Array(repeating: .bindParameter(.next), count: count))
         }
-        let row = Values.ValuesElement(expressions: List(columns.map { _ in Expression.bindParameter(.next) }))
-        let values = SelectStatement(selectCore: .values(Values(values: List(Array(repeating: row, count: count)))))
+        let row = SQLiteSyntax.Values.ValuesElement(expressions: List(columns.map { _ in Expression.bindParameter(.next) }))
+        let values = SelectStatement(selectCore: .values(SQLiteSyntax.Values(values: List(Array(repeating: row, count: count)))))
         return .inStatement(.row(columns.map { .columnName(nil, nil, $0) }), negated: false, values)
     }
 

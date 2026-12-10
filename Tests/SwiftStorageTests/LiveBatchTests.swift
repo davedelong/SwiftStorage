@@ -32,7 +32,7 @@ extension Store {
     }
 }
 
-extension ObservedValues {
+extension Values {
     fileprivate var loadedBatches: Set<Int> { results.rows.loadedBatches }
     fileprivate var isPinned: Bool { results.rows.isPinned }
 }
@@ -239,7 +239,7 @@ struct LiveBatchTests {
         let store = try await store()
         let people = store.observeAll(LivePerson.self)
         try await store.settle()
-        var old: ObservedValues<LivePerson>? = people.values
+        var old: Values<LivePerson>? = people.values
         try await store.deleteAll(LivePerson.self)
         try await store.settle()
 
@@ -431,7 +431,7 @@ struct LiveBatchTests {
         var isDone = false
         Task { _ = await saving.result; isDone = true }
 
-        var kept = Array<ObservedValues<LivePerson>>()
+        var kept = Array<Values<LivePerson>>()
         while isDone == false {
             for query in queries {
                 let values = query.values

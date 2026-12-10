@@ -70,7 +70,7 @@ struct PropertyFilterTests {
     @Test
     func stringsAndRegexesStillPickTheirOwnOverloads() throws {
         #expect(try Fix.sql { $0.name.contains("a") }.bindings == [.text("a")])
-        guard case .matches = (Matcher<FixPerson, FixPerson>().name.contains(/a/)).node else { Issue.record("expected a regex"); return }
+        guard case .matches = (Projection<FixPerson, FixPerson>().name.contains(/a/)).node else { Issue.record("expected a regex"); return }
     }
 
     // MARK: - ??
@@ -119,7 +119,7 @@ struct PropertyFilterTests {
 
     @Test
     func relationshipsCannotBeCoalesced() throws {
-        guard case .unsupportedKeyPath? = try Fix.error({ ($0.pet ?? Matcher<FixPerson, FixPet?>(operand: $0.pet.operand)).name == "Rex" }) else {
+        guard case .unsupportedKeyPath? = try Fix.error({ ($0.pet ?? Projection<FixPerson, FixPet?>(operand: $0.pet.operand)).name == "Rex" }) else {
             Issue.record("expected an error"); return
         }
     }

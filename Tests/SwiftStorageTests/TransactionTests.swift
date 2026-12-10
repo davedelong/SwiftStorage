@@ -214,7 +214,7 @@ struct TransactionTests {
             #expect(try transaction.fetch(TransactionAccount.self) { $0.balance < 60 } == [b, c])
             #expect(try transaction.fetch(TransactionAccount.self, sort: { $0.id.descending() }, limit: 1) { $0.isOpen } == [b])
             #expect(try transaction.fetch(matching: Filter<TransactionAccount> { $0.id == "c" }) == [c])
-            #expect(try transaction.fetch(Fetch(TransactionAccount.self, offset: 2)) == [c])
+            #expect(try transaction.fetch(Query(TransactionAccount.self, offset: 2)) == [c])
             #expect(try transaction.fetch(TransactionAccount.self, id: "c") == c)
             #expect(try transaction.fetch(TransactionAccount.self, id: "d") == nil)
             #expect(try transaction.fetch(TransactionAccount.self, ids: ["c", "d", "a"]) == [c, a])
@@ -228,11 +228,11 @@ struct TransactionTests {
             #expect(try transaction.count(of: TransactionAccount.self) == 3)
             #expect(try transaction.count(of: TransactionAccount.self) { $0.balance < 60 } == 2)
             #expect(try transaction.count(of: TransactionAccount.self) { $0.isOpen } == 2)
-            #expect(try transaction.count(Fetch(TransactionAccount.self, offset: 1)) == 2)
+            #expect(try transaction.count(Query(TransactionAccount.self, offset: 1)) == 2)
             #expect(try transaction.exists(TransactionEntry.self) == false)
             #expect(try transaction.exists(TransactionAccount.self) { $0.id == "c" })
             #expect(try transaction.exists(TransactionAccount.self) { $0.isOpen })
-            #expect(try transaction.exists(Fetch(TransactionAccount.self, offset: 3)) == false)
+            #expect(try transaction.exists(Query(TransactionAccount.self, offset: 3)) == false)
         }
     }
 
@@ -247,7 +247,7 @@ struct TransactionTests {
             #expect(try transaction.delete(matching: Filter<TransactionAccount> { $0.id == "2" }) == 1)
             #expect(try transaction.deleteAll(TransactionAccount.self) { $0.id == "3" } == 1)
             #expect(try transaction.deleteAll(TransactionAccount.self) { $0.isOpen } == 0)
-            #expect(try transaction.deleteAll(Fetch(TransactionAccount.self, limit: 1)) == 1)
+            #expect(try transaction.deleteAll(Query(TransactionAccount.self, limit: 1)) == 1)
             #expect(try transaction.fetchAll(TransactionAccount.self).map(\.id) == ["5"])
             #expect(try transaction.deleteAll(matching: Filter<TransactionAccount> { $0.id == "x" }) == 0)
             #expect(try transaction.deleteAll(TransactionAccount.self) == 1)

@@ -131,11 +131,11 @@ struct FilterCompilerErrorTests {
         expectUnsupported(try compare("city", .path([])), "city", "can't be compared")
     }
 
-    // MARK: - Matchers
+    // MARK: - Projections
 
     @Test
     func onlyPropertiesHaveAPath() {
-        let person = Matcher<FixPerson, FixPerson>()
+        let person = Projection<FixPerson, FixPerson>()
         #expect(person.address.city.path == [\FixPerson.address, \FixAddress.city])
         #expect((person.nickname ?? "").path == [])
         let root: FilterRoot? = (person.nickname ?? "").root

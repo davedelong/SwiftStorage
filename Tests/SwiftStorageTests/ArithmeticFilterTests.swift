@@ -191,8 +191,8 @@ struct ArithmeticFilterTests {
 
     @Test
     func typesWithNoStoredFormThrow() throws {
-        let matcher = Matcher<FixPerson, Float16>(operand: .path([.property(\FixPerson.height)]))
-        guard case .unsupportedValue? = try Fix.error({ _ in SwiftStorage.Filter(.compare((matcher + 1).operand, .equal, .value(.null))) }) else {
+        let projection = Projection<FixPerson, Float16>(operand: .path([.property(\FixPerson.height)]))
+        guard case .unsupportedValue? = try Fix.error({ _ in SwiftStorage.Filter(.compare((projection + 1).operand, .equal, .value(.null))) }) else {
             Issue.record("expected an error"); return
         }
     }

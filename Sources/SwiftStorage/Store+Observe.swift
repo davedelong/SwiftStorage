@@ -18,11 +18,11 @@ extension Store {
     ///
     /// The arguments are the same as `fetchAll`'s. The query belongs to the actor calling this.
     public func observeAll<T>(_ type: T.Type = T.self,
-                              @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+                              @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                               limit: Int? = nil,
                               offset: Int = 0,
                               isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
-        observe(Fetch(type, sort: sort, limit: limit, offset: offset), isolation: isolation)
+        observe(Query(type, sort: sort, limit: limit, offset: offset), isolation: isolation)
     }
 
     /// The stored values of `type` that `filter` matches, kept up to date as the store changes.
@@ -34,12 +34,12 @@ extension Store {
     /// The arguments are the same as `fetch`'s, but what would make `fetch` throw is in the query's `error` instead.
     /// The query belongs to the actor calling this.
     public func observe<T>(_ type: T.Type = T.self,
-                           @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+                           @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                            limit: Int? = nil,
                            offset: Int = 0,
                            isolation: isolated any Actor = #isolation,
-                           where filter: (Matcher<T, T>) -> Filter<T>) -> ObservedQuery<T> {
-        observe(Fetch(type, sort: sort, limit: limit, offset: offset, where: filter), isolation: isolation)
+                           where filter: (Projection<T, T>) -> Filter<T>) -> ObservedQuery<T> {
+        observe(Query(type, sort: sort, limit: limit, offset: offset, where: filter), isolation: isolation)
     }
 
     /// The stored values of `type` whose Bool property is true, kept up to date as the store changes.
@@ -48,12 +48,12 @@ extension Store {
     /// let people = store.observe(Person.self) { $0.isActive }
     /// ```
     public func observe<T>(_ type: T.Type = T.self,
-                           @SortBuilder<T> sort: (Matcher<T, T>) -> Array<Sort<T>> = { _ in [] },
+                           @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                            limit: Int? = nil,
                            offset: Int = 0,
                            isolation: isolated any Actor = #isolation,
-                           where filter: (Matcher<T, T>) -> Matcher<T, Bool>) -> ObservedQuery<T> {
-        observe(Fetch(type, sort: sort, limit: limit, offset: offset, where: filter), isolation: isolation)
+                           where filter: (Projection<T, T>) -> Projection<T, Bool>) -> ObservedQuery<T> {
+        observe(Query(type, sort: sort, limit: limit, offset: offset, where: filter), isolation: isolation)
     }
 
     /// The stored values of `type` that `filter` matches, kept up to date as the store changes.
@@ -63,17 +63,17 @@ extension Store {
                            limit: Int? = nil,
                            offset: Int = 0,
                            isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
-        observe(Fetch(type, matching: filter, sort: sort, limit: limit, offset: offset), isolation: isolation)
+        observe(Query(type, matching: filter, sort: sort, limit: limit, offset: offset), isolation: isolation)
     }
 
-    /// The stored values that `fetch` asks for, kept up to date as the store changes.
+    /// The stored values that `query` asks for, kept up to date as the store changes.
     ///
     /// ```swift
-    /// let adults = Fetch(Person.self, sort: { $0.lastName.ascending() }) { $0.age >= 18 }
+    /// let adults = Query(Person.self, sort: { $0.lastName.ascending() }) { $0.age >= 18 }
     /// let people = store.observe(adults)
     /// ```
-    public func observe<T>(_ fetch: Fetch<T>, isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
-        ObservedQuery(fetch, in: self, owner: isolation)
+    public func observe<T>(_ query: Query<T>, isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
+        ObservedQuery(query, in: self, owner: isolation)
     }
 
     // MARK: - Requests
@@ -108,29 +108,29 @@ extension Store {
         return observed
     }
 
-    /// Something built from what several fetches find, built again whenever what any of them finds changes.
+    /// Something built from what several queries find, built again whenever what any of them finds changes.
     ///
     /// ```swift
-    /// let feed = store.observe(Fetch(Post.self, limit: 50), Fetch(Person.self) { $0.isFollowed }) { posts, people in
+    /// let feed = store.observe(Query(Post.self, limit: 50), Query(Person.self) { $0.isFollowed }) { posts, people in
     ///     Feed(posts: posts, following: people)
     /// }
     /// ```
     ///
-    /// The fetches are done together, as `fetch(_:merge:)` does them. `merge` is called on the actor calling this, which the
-    /// request belongs to, and only when what the fetches find has changed.
-    public func observe<each T, Value>(_ fetches: repeat Fetch<each T>,
+    /// The queries are fetched together, as `fetch(_:merge:)` does them. `merge` is called on the actor calling this, which the
+    /// request belongs to, and only when what the queries find has changed.
+    public func observe<each T, Value>(_ queries: repeat Query<each T>,
                                        isolation: isolated any Actor = #isolation,
                                        merge: @escaping (repeat Array<each T>) -> Value) -> ObservedRequest<Value> {
         let observed = ObservedRequest<Value>(self, owner: isolation, isEqual: nil)
-        observed.setRequest(repeat each fetches, merge: merge)
+        observed.setRequest(repeat each queries, merge: merge)
         return observed
     }
 
     // MARK: - Running
 
-    fileprivate nonisolated func prepare<T>(_ fetch: Fetch<T>) async throws(StoreError) -> PreparedLiveQuery {
+    fileprivate nonisolated func prepare<T>(_ query: Query<T>) async throws(StoreError) -> PreparedLiveQuery {
         let type = TypeDescriptor.for(T.self)
-        let select = try idSelect(fetch)
+        let select = try idSelect(query)
         let tables = try await readOperations { [tablesReadCache] in try tablesReadCache.tables(readBy: select.sql, using: $0.executor) }.union(schema.tables(holding: type))
         return PreparedLiveQuery(type: type, sql: select.sql, bindings: select.bindings, tables: tables)
     }
@@ -185,32 +185,32 @@ extension Store {
 internal final class LiveQueryRunner<T>: @unchecked Sendable {
 
     private let store: Store
-    private let fetch: Fetch<T>
-    private var query: PreparedLiveQuery?
+    private let query: Query<T>
+    private var prepared: PreparedLiveQuery?
     /// The query's results.
     private weak var latest: LiveRows?
 
-    init(_ store: Store, fetch: Fetch<T>, latest: LiveRows?) {
+    init(_ store: Store, query: Query<T>, latest: LiveRows?) {
         self.store = store
-        self.fetch = fetch
+        self.query = query
         self.latest = latest
     }
 
     func run() async -> LiveStep<LiveRows> {
-        let query: PreparedLiveQuery
-        if let prepared = self.query {
-            query = prepared
+        let prepared: PreparedLiveQuery
+        if let existing = self.prepared {
+            prepared = existing
         } else {
             do {
-                query = try await store.prepare(fetch)
-                self.query = query
+                prepared = try await store.prepare(query)
+                self.prepared = prepared
             } catch {
                 // no change to the store would help
                 return LiveStep(update: .failure(error), next: nil)
             }
         }
 
-        let (result, version) = await store.results(of: query)
+        let (result, version) = await store.results(of: prepared)
         var update = result.map { Optional($0) }
         if case .success(let rows) = result {
             if latest?.update(to: rows) == true {
@@ -219,7 +219,7 @@ internal final class LiveQueryRunner<T>: @unchecked Sendable {
                 latest = rows
             }
         }
-        return LiveStep(update: update, next: (query.tables, version))
+        return LiveStep(update: update, next: (prepared.tables, version))
     }
 }
 

@@ -68,7 +68,7 @@ struct StoreQueryTests {
         #expect(try await store.count(of: FixPerson.self) { $0.age >= 18 } == 3)
         #expect(try await store.count(of: FixPerson.self) { $0.isActive } == 2)
         #expect(try await store.count(of: FixPerson.self) { $0.age > 1000 } == 0)
-        let p = Matcher<FixPerson, FixPerson>()
+        let p = Projection<FixPerson, FixPerson>()
         #expect(try await store.count(matching: p.age == 17 || p.age == 18) == 2)
         // a type that's only stored as part of another
         #expect(try await store.count(of: FixPet.self) == 3)
@@ -97,7 +97,7 @@ struct StoreQueryTests {
         #expect(try await store.exists(FixPerson.self) { $0.name == "Ann" })
         #expect(try await store.exists(FixPerson.self) { $0.name == "Zed" } == false)
         #expect(try await store.exists(FixPerson.self) { $0.isActive })
-        let p = Matcher<FixPerson, FixPerson>()
+        let p = Projection<FixPerson, FixPerson>()
         #expect(try await store.exists(matching: p.age == 1) == false)
     }
 
@@ -120,7 +120,7 @@ struct StoreQueryTests {
         #expect(try await store.first(FixPerson.self, sort: { $0.age.descending() }, where: { $0.age < 20 }) == Fix.family)
         #expect(try await store.first(FixPerson.self, sort: { $0.age.descending() }, where: { $0.isActive }) == Fix.josé)
         #expect(try await store.first(FixPerson.self, where: { $0.age > 1000 }) == nil)
-        let p = Matcher<FixPerson, FixPerson>()
+        let p = Projection<FixPerson, FixPerson>()
         #expect(try await store.first(matching: p.age < 20, sort: [p.age.descending()]) == Fix.family)
     }
 
@@ -168,7 +168,7 @@ struct StoreQueryTests {
     @Test
     func deletesWithAFilterBuiltAheadOfTime() async throws {
         let store = try await Fix.store()
-        let p = Matcher<FixPerson, FixPerson>()
+        let p = Projection<FixPerson, FixPerson>()
         #expect(try await store.delete(matching: p.name == "Ann") == 1)
         #expect(try await store.delete(FixPerson.self, matching: Filter(and: [])) == 3)
         #expect(try await store.exists(FixPerson.self) == false)
@@ -288,7 +288,7 @@ struct StoreQueryTests {
     func deletesAllByPropertyOrWithAFilter() async throws {
         let store = try await entries()
         #expect(try await store.deleteAll(QueryEntry.self) { $0.isDone } == 1)
-        let entry = Matcher<QueryEntry, QueryEntry>()
+        let entry = Projection<QueryEntry, QueryEntry>()
         #expect(try await store.deleteAll(matching: entry.text == "a") == 1)
         try await store.deleteAll(QueryEntry.self, matching: entry.text == "b")
         #expect(try await store.count(of: QueryEntry.self) == 0)
@@ -379,7 +379,7 @@ struct StoreQueryTests {
     func conformancesCanBeIsolatedToTheMainActor() async throws {
         let store = try Store(schema: try Schema(QueryNote.self), location: .memory)
         try await store.save(QueryNote(number: 1, text: "a"), QueryNote(number: 2, text: "b"), QueryNote(number: 3, text: "c"))
-        let note = Matcher<QueryNote, QueryNote>()
+        let note = Projection<QueryNote, QueryNote>()
         #expect(try await store.delete(QueryNote.self) { $0.text == "a" } == 1)
         #expect(try await store.delete(matching: note.text == "b") == 1)
         #expect(try await store.fetchAll(QueryNote.self).map(\.text) == ["c"])

@@ -600,26 +600,26 @@ struct LiveQueryTests {
     }
 
     @Test
-    func changingTheFetch() async throws {
+    func changingTheQuery() async throws {
         let store = try await store()
-        let people = store.observe(Fetch(LivePerson.self, sort: { $0.name.descending() }, limit: 2))
+        let people = store.observe(Query(LivePerson.self, sort: { $0.name.descending() }, limit: 2))
         try await store.settle()
         #expect(people.values.map(\.id) == [3, 2])
         #expect(people.limit == 2)
 
         // everything at once
         let changes = ChangeCounter()
-        changes.track { _ = people.fetch }
-        people.fetch = Fetch(limit: 1, offset: 1) { $0.isActive }
+        changes.track { _ = people.query }
+        people.query = Query(limit: 1, offset: 1) { $0.isActive }
         #expect(changes.count == 1)
         #expect(people.limit == 1 && people.offset == 1 && people.sort.isEmpty)
         try await until { people.values.map(\.id) == [3] }
 
-        people.fetch.limit = nil
-        people.fetch.offset = 0
-        people.fetch.setSort { $0.name.descending() }
+        people.query.limit = nil
+        people.query.offset = 0
+        people.query.setSort { $0.name.descending() }
         try await until { people.values.map(\.id) == [3, 1] }
-        people.fetch.setFilter { $0.id < 3 }
+        people.query.setFilter { $0.id < 3 }
         try await until { people.values.map(\.id) == [2, 1] }
         people.setFilter { $0.id == 2 }
         try await until { people.values.map(\.id) == [2] }

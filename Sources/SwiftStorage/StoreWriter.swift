@@ -20,23 +20,23 @@ public protocol StoreWriter: StoreReader, ~Copyable {
     /// Deletes each value, as `Store.delete(_:_:)` does.
     func delete<A: Identifiable, each T: Identifiable>(_ first: A, _ others: repeat each T) throws(StoreError)
 
-    /// Deletes the values that `fetch` asks for, whether or not they're `Identifiable`. Returns how many there were.
+    /// Deletes the values that `query` asks for, whether or not they're `Identifiable`. Returns how many there were.
     ///
     /// ```swift
-    /// let oldest = Fetch(LogEntry.self, sort: { $0.date.ascending() }, limit: 100)
+    /// let oldest = Query(LogEntry.self, sort: { $0.date.ascending() }, limit: 100)
     /// try transaction.deleteAll(oldest)
     /// ```
     @discardableResult
-    func deleteAll<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int
+    func deleteAll<T>(_ query: Query<T>) throws(StoreError) -> Int
 
-    /// Changes each of the values that `fetch` asks for, as `Store.update(_:where:_:)` does. Returns how many there were.
+    /// Changes each of the values that `query` asks for, as `Store.update(_:where:_:)` does. Returns how many there were.
     ///
     /// ```swift
-    /// let overdue = Fetch(Invoice.self) { $0.due < .now && $0.isPaid == false }
+    /// let overdue = Query(Invoice.self) { $0.due < .now && $0.isPaid == false }
     /// try transaction.update(overdue) { $0.isOverdue = true }
     /// ```
     @discardableResult
-    func update<T: Identifiable>(_ fetch: Fetch<T>, _ change: (inout T) throws -> Void) throws(StoreError) -> Int
+    func update<T: Identifiable>(_ query: Query<T>, _ change: (inout T) throws -> Void) throws(StoreError) -> Int
 }
 
 // MARK: - Saving
@@ -66,19 +66,19 @@ extension StoreWriter where Self: ~Copyable {
     /// try transaction.update(Person.self, where: { $0.age >= 18 }) { $0.isAdult = true }
     /// ```
     @discardableResult
-    public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>,
+    public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Projection<T, T>) -> Filter<T>,
                                         _ change: (inout T) throws -> Void) throws(StoreError) -> Int {
-        try update(Fetch(type, where: filter), change)
+        try update(Query(type, where: filter), change)
     }
     @discardableResult
-    public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>,
+    public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Projection<T, T>) -> Projection<T, Bool>,
                                         _ change: (inout T) throws -> Void) throws(StoreError) -> Int {
-        try update(Fetch(type, where: filter), change)
+        try update(Query(type, where: filter), change)
     }
     @discardableResult
     public func update<T: Identifiable>(_ type: T.Type = T.self, matching filter: Filter<T>,
                                         _ change: (inout T) throws -> Void) throws(StoreError) -> Int {
-        try update(Fetch(type, matching: filter), change)
+        try update(Query(type, matching: filter), change)
     }
 
 }
@@ -93,22 +93,22 @@ extension StoreWriter where Self: ~Copyable {
     /// try transaction.delete(Session.self) { $0.expires < .now }
     /// ```
     @discardableResult
-    public func delete<T: Identifiable>(_ type: T.Type, where filter: (Matcher<T, T>) -> Filter<T>) throws(StoreError) -> Int {
-        try deleteAll(Fetch(type, where: filter))
+    public func delete<T: Identifiable>(_ type: T.Type, where filter: (Projection<T, T>) -> Filter<T>) throws(StoreError) -> Int {
+        try deleteAll(Query(type, where: filter))
     }
     @discardableResult
-    public func delete<T: Identifiable>(_ type: T.Type, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) throws(StoreError) -> Int {
-        try deleteAll(Fetch(type, where: filter))
+    public func delete<T: Identifiable>(_ type: T.Type, where filter: (Projection<T, T>) -> Projection<T, Bool>) throws(StoreError) -> Int {
+        try deleteAll(Query(type, where: filter))
     }
     @discardableResult
     public func delete<T: Identifiable>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> Int {
-        try deleteAll(Fetch(type, matching: filter))
+        try deleteAll(Query(type, matching: filter))
     }
 
     /// Deletes every stored value of `type`, whether or not it's `Identifiable`. Returns how many there were.
     @discardableResult
     public func deleteAll<T>(_ type: T.Type) throws(StoreError) -> Int {
-        try deleteAll(Fetch(type))
+        try deleteAll(Query(type))
     }
 
     /// Deletes every stored value of `type` that `filter` matches, whether or not it's `Identifiable`. Returns how many there were.
@@ -117,16 +117,16 @@ extension StoreWriter where Self: ~Copyable {
     /// try transaction.deleteAll(LogEntry.self) { $0.date < cutoff }
     /// ```
     @discardableResult
-    public func deleteAll<T>(_ type: T.Type, where filter: (Matcher<T, T>) -> Filter<T>) throws(StoreError) -> Int {
-        try deleteAll(Fetch(type, where: filter))
+    public func deleteAll<T>(_ type: T.Type, where filter: (Projection<T, T>) -> Filter<T>) throws(StoreError) -> Int {
+        try deleteAll(Query(type, where: filter))
     }
     @discardableResult
-    public func deleteAll<T>(_ type: T.Type, where filter: (Matcher<T, T>) -> Matcher<T, Bool>) throws(StoreError) -> Int {
-        try deleteAll(Fetch(type, where: filter))
+    public func deleteAll<T>(_ type: T.Type, where filter: (Projection<T, T>) -> Projection<T, Bool>) throws(StoreError) -> Int {
+        try deleteAll(Query(type, where: filter))
     }
     @discardableResult
     public func deleteAll<T>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> Int {
-        try deleteAll(Fetch(type, matching: filter))
+        try deleteAll(Query(type, matching: filter))
     }
 
 }

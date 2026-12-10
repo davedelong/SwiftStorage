@@ -28,7 +28,7 @@ private func everythingAReaderCanDo(_ reader: borrowing some StoreReader & ~Copy
     add("fetchSortedWhere", try reader.fetch(ProtocolItem.self, sort: { $0.id.descending() }, limit: 1) { $0.id < 3 }.map(\.id))
     add("fetchBool", try reader.fetch(ProtocolItem.self) { $0.isDone }.map(\.id))
     add("fetchMatching", try reader.fetch(matching: Filter<ProtocolItem> { $0.name == "b" }).map(\.id))
-    add("fetchFetch", try reader.fetch(Fetch(ProtocolItem.self, offset: 2)).map(\.id))
+    add("fetchFetch", try reader.fetch(Query(ProtocolItem.self, offset: 2)).map(\.id))
     add("fetchID", try reader.fetch(ProtocolItem.self, id: 2)?.name ?? "nil")
     add("fetchMissingID", try reader.fetch(ProtocolItem.self, id: 9)?.name ?? "nil")
     add("fetchIDs", try reader.fetch(ProtocolItem.self, ids: [3, 9, 1, 3]).map(\.id))
@@ -38,20 +38,20 @@ private func everythingAReaderCanDo(_ reader: borrowing some StoreReader & ~Copy
     add("firstWhere", try reader.first(ProtocolItem.self, where: { $0.id > 1 })?.id ?? 0)
     add("firstBool", try reader.first(ProtocolItem.self, where: { $0.isDone })?.id ?? 0)
     add("firstMatching", try reader.first(matching: Filter<ProtocolItem> { $0.name == "c" })?.id ?? 0)
-    add("firstFetch", try reader.first(Fetch(ProtocolItem.self, sort: { $0.name.descending() }))?.id ?? 0)
+    add("firstFetch", try reader.first(Query(ProtocolItem.self, sort: { $0.name.descending() }))?.id ?? 0)
     add("firstNone", try reader.first(ProtocolNote.self)?.text ?? "nil")
 
     add("countAll", try reader.count(of: ProtocolItem.self))
     add("countWhere", try reader.count(of: ProtocolItem.self) { $0.id > 1 })
     add("countBool", try reader.count(of: ProtocolItem.self) { $0.isDone })
     add("countMatching", try reader.count(of: ProtocolItem.self, matching: Filter { $0.name != "a" }))
-    add("countFetch", try reader.count(Fetch(ProtocolItem.self, limit: 2, offset: 2)))
+    add("countFetch", try reader.count(Query(ProtocolItem.self, limit: 2, offset: 2)))
 
     add("existsAll", try reader.exists(ProtocolNote.self))
     add("existsWhere", try reader.exists(ProtocolItem.self) { $0.id == 3 })
     add("existsBool", try reader.exists(ProtocolItem.self) { $0.isDone })
     add("existsMatching", try reader.exists(ProtocolItem.self, matching: Filter { $0.name == "z" }))
-    add("existsFetch", try reader.exists(Fetch(ProtocolItem.self, offset: 3)))
+    add("existsFetch", try reader.exists(Query(ProtocolItem.self, offset: 3)))
     return results
 }
 
@@ -72,7 +72,7 @@ private func everythingAWriterCanDo(_ writer: borrowing some StoreWriter & ~Copy
     counts.append(try writer.update(ProtocolItem.self, where: { $0.id >= 12 }) { $0.isDone = true })
     counts.append(try writer.update(ProtocolItem.self, where: { $0.isDone }) { $0.name += "!" })
     counts.append(try writer.update(matching: Filter<ProtocolItem> { $0.id == 10 }) { $0.name = "J" })
-    counts.append(try writer.update(Fetch(ProtocolItem.self, sort: { $0.id.descending() }, limit: 1)) { $0.name = "last" })
+    counts.append(try writer.update(Query(ProtocolItem.self, sort: { $0.id.descending() }, limit: 1)) { $0.name = "last" })
 
     try writer.delete(ProtocolItem(id: 1, name: "a"), ProtocolItem(id: 99, name: "missing"))
     counts.append(try writer.delete(ProtocolItem.self) { $0.id == 2 })
@@ -81,7 +81,7 @@ private func everythingAWriterCanDo(_ writer: borrowing some StoreWriter & ~Copy
     counts.append(try writer.deleteAll(ProtocolNote.self) { $0.text == "none" })
     counts.append(try writer.deleteAll(ProtocolItem.self) { $0.isDone })
     counts.append(try writer.deleteAll(matching: Filter<ProtocolItem> { $0.id == 11 }))
-    counts.append(try writer.deleteAll(Fetch(ProtocolNote.self, limit: 1)))
+    counts.append(try writer.deleteAll(Query(ProtocolNote.self, limit: 1)))
     return counts
 }
 
@@ -169,10 +169,10 @@ struct StoreProtocolTests {
     }
 
     @Test
-    func updatingWhatAFetchAsksFor() async throws {
+    func updatingWhatAQueryAsksFor() async throws {
         let store = try await store()
         let updated = try await store.transaction { transaction in
-            try transaction.update(Fetch(ProtocolItem.self, sort: { $0.name.descending() }, limit: 2)) { $0.name = $0.name.uppercased() }
+            try transaction.update(Query(ProtocolItem.self, sort: { $0.name.descending() }, limit: 2)) { $0.name = $0.name.uppercased() }
         }
         #expect(updated == 2)
         #expect(try await store.fetchAll(ProtocolItem.self).map(\.name) == ["a", "B", "C"])

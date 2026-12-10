@@ -271,11 +271,11 @@ struct CompositeIDTests {
         return store
     }
 
-    private func ids(_ store: Store, _ filter: (Matcher<Ticket, Ticket>) -> Filter<Ticket>) async throws -> Array<Int> {
+    private func ids(_ store: Store, _ filter: (Projection<Ticket, Ticket>) -> Filter<Ticket>) async throws -> Array<Int> {
         try await store.fetch(Ticket.self, matching: Filter(filter)).map(\.id)
     }
 
-    private func seats(_ store: Store, _ filter: (Matcher<Seat, Seat>) -> Filter<Seat>) async throws -> Set<Seat> {
+    private func seats(_ store: Store, _ filter: (Projection<Seat, Seat>) -> Filter<Seat>) async throws -> Set<Seat> {
         Set(try await store.fetch(Seat.self, matching: Filter(filter)))
     }
 

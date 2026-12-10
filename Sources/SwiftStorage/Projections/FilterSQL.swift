@@ -55,7 +55,7 @@ internal struct FilterSQL: Sendable, ExpressibleByStringInterpolation {
         mutating func appendLiteral(_ literal: String) { pieces.append(.text(literal)) }
 
         /// A property.
-        mutating func appendInterpolation<T, V>(_ matcher: Matcher<T, V>) { pieces.append(.operand(matcher.operand)) }
+        mutating func appendInterpolation<T, V>(_ projection: Projection<T, V>) { pieces.append(.operand(projection.operand)) }
 
         /// Another filter, as a condition.
         mutating func appendInterpolation<T>(_ filter: Filter<T>) { pieces.append(.filter(filter.node)) }

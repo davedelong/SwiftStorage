@@ -35,11 +35,11 @@ struct LengthFilterTests {
 
     @Test
     func typesFollowOptionalChaining() {
-        let p = Matcher<FixPerson, FixPerson>()
-        let _: Matcher<FixPerson, Int> = p.name.count
-        let _: Matcher<FixPerson, Bool> = p.name.isEmpty
-        let _: Matcher<FixPerson, Int?> = p.nickname.count
-        let _: Matcher<FixPerson, Bool?> = p.pet.name.isEmpty
+        let p = Projection<FixPerson, FixPerson>()
+        let _: Projection<FixPerson, Int> = p.name.count
+        let _: Projection<FixPerson, Bool> = p.name.isEmpty
+        let _: Projection<FixPerson, Int?> = p.nickname.count
+        let _: Projection<FixPerson, Bool?> = p.pet.name.isEmpty
     }
 
     // MARK: - count

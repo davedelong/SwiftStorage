@@ -40,13 +40,13 @@ struct AggregateFilterTests {
 
     @Test
     func typesFollowTheElement() {
-        let p = Matcher<FixPerson, FixPerson>()
-        let _: Matcher<FixPerson, Int> = p.numbers.sum()
-        let _: Matcher<FixPerson, Double> = p.items.sum(\.price)
-        let _: Matcher<FixPerson, Int?> = p.pets.max(\.age)
-        let _: Matcher<FixPerson, String?> = p.tags.min()
-        let _: Matcher<FixPerson, Double?> = p.numbers.average()
-        let _: Matcher<FixPerson, Int> = p.pets.count { $0.age > 1 }
+        let p = Projection<FixPerson, FixPerson>()
+        let _: Projection<FixPerson, Int> = p.numbers.sum()
+        let _: Projection<FixPerson, Double> = p.items.sum(\.price)
+        let _: Projection<FixPerson, Int?> = p.pets.max(\.age)
+        let _: Projection<FixPerson, String?> = p.tags.min()
+        let _: Projection<FixPerson, Double?> = p.numbers.average()
+        let _: Projection<FixPerson, Int> = p.pets.count { $0.age > 1 }
     }
 
     // MARK: - Counting

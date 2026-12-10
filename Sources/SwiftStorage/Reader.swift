@@ -47,22 +47,22 @@ extension Store {
         }
     }
 
-    /// Fetches what each `Fetch` asks for, all from the same moment, and puts them together with `merge`.
+    /// Fetches what each `Query` asks for, all from the same moment, and puts them together with `merge`.
     ///
     /// ```swift
     /// let feed = try await store.fetch(
-    ///     Fetch(Post.self, sort: { $0.created.descending() }, limit: 20),
-    ///     Fetch(Person.self) { $0.isFollowed }
+    ///     Query(Post.self, sort: { $0.created.descending() }, limit: 20),
+    ///     Query(Person.self) { $0.isFollowed }
     /// ) { posts, people in
     ///     Feed(posts: posts, following: people)
     /// }
     /// ```
     ///
-    /// The fetches are done as part of one `read(_:)`. `merge` is called afterwards, on the caller's actor, so it can use
+    /// The queries are fetched as part of one `read(_:)`. `merge` is called afterwards, on the caller's actor, so it can use
     /// what the caller can, and return it. An error it throws is thrown as a `StoreError`, in `StoreError.unknown` if it isn't one already.
-    nonisolated(nonsending) public func fetch<each T, R>(_ fetches: repeat Fetch<each T>,
+    nonisolated(nonsending) public func fetch<each T, R>(_ queries: repeat Query<each T>,
                                                          merge: (repeat Array<each T>) throws -> R) async throws(StoreError) -> R {
-        let results = try await fetch(repeat each fetches)
+        let results = try await fetch(repeat each queries)
         do {
             return try merge(repeat each results)
         } catch {
@@ -70,13 +70,13 @@ extension Store {
         }
     }
 
-    /// Fetches what each `Fetch` asks for, all from the same moment.
+    /// Fetches what each `Query` asks for, all from the same moment.
     ///
     /// ```swift
-    /// let (posts, people) = try await store.fetch(Fetch(Post.self, limit: 20), Fetch(Person.self) { $0.isFollowed })
+    /// let (posts, people) = try await store.fetch(Query(Post.self, limit: 20), Query(Person.self) { $0.isFollowed })
     /// ```
-    nonisolated public func fetch<each T>(_ fetches: repeat Fetch<each T>) async throws(StoreError) -> sending (repeat Array<each T>) {
-        try await read { reader in (repeat try reader.fetch(each fetches)) }
+    nonisolated public func fetch<each T>(_ queries: repeat Query<each T>) async throws(StoreError) -> sending (repeat Array<each T>) {
+        try await read { reader in (repeat try reader.fetch(each queries)) }
     }
 
     /// Fetches from a store as part of a read. It only exists until the end of the closure given to `Store.read(_:)`.
@@ -94,18 +94,18 @@ extension Store {
             self.recorder = recorder
         }
 
-        /// Fetches what `fetch` asks for, after recording what that reads if it's wanted.
-        fileprivate func read<T, R>(_ fetch: Fetch<T>, values: Bool, _ body: (StoreOperations) throws -> R) throws(StoreError) -> R {
+        /// Fetches what `query` asks for, after recording what that reads if it's wanted.
+        fileprivate func read<T, R>(_ query: Query<T>, values: Bool, _ body: (StoreOperations) throws -> R) throws(StoreError) -> R {
             // recorded first, so that a fetch that fails is tried again when something it depends on changes
-            try recorder?.record(fetch, values: values, using: operations)
+            try recorder?.record(query, values: values, using: operations)
             return try read(body)
         }
 
-        /// The rows that `fetch` finds, which can be compared with ones it found before.
-        internal func rows<T>(_ fetch: Fetch<T>) throws(StoreError) -> FetchedRows<T> {
-            try read(fetch, values: true) { operations in
+        /// The rows that `query` finds, which can be compared with ones it found before.
+        internal func rows<T>(_ query: Query<T>) throws(StoreError) -> FetchedRows<T> {
+            try read(query, values: true) { operations in
                 let (schema, executor) = (operations.schema, operations.executor)
-                let select = try schema.idSelect(fetch)
+                let select = try schema.idSelect(query)
                 let type = TypeDescriptor.for(T.self)
                 let ids = try executor.query(select.sql, select.bindings).map { type.id(fromColumns: $0) }
                 var fetcher = ValueFetcher(schema: schema, executor: executor)
@@ -127,9 +127,9 @@ extension Store {
 
 extension Store.Reader: StoreReader {
 
-    public func fetch<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending Array<T> {
+    public func fetch<T>(_ query: Query<T>) throws(StoreError) -> sending Array<T> {
         // see Store.fetchAll: freshly built values share nothing with the store
-        nonisolated(unsafe) let fetched = try read(fetch, values: true) { try $0.fetch(fetch) }
+        nonisolated(unsafe) let fetched = try read(query, values: true) { try $0.fetch(query) }
         return fetched
     }
 
@@ -139,17 +139,17 @@ extension Store.Reader: StoreReader {
         return fetched
     }
 
-    public func first<T>(_ fetch: Fetch<T>) throws(StoreError) -> sending T? {
-        nonisolated(unsafe) let first = try read(fetch, values: true) { try $0.first(fetch) }
+    public func first<T>(_ query: Query<T>) throws(StoreError) -> sending T? {
+        nonisolated(unsafe) let first = try read(query, values: true) { try $0.first(query) }
         return first
     }
 
-    public func count<T>(_ fetch: Fetch<T>) throws(StoreError) -> Int {
-        try read(fetch, values: false) { try $0.count(fetch) }
+    public func count<T>(_ query: Query<T>) throws(StoreError) -> Int {
+        try read(query, values: false) { try $0.count(query) }
     }
 
-    public func exists<T>(_ fetch: Fetch<T>) throws(StoreError) -> Bool {
-        try read(fetch, values: false) { try $0.exists(fetch) }
+    public func exists<T>(_ query: Query<T>) throws(StoreError) -> Bool {
+        try read(query, values: false) { try $0.exists(query) }
     }
 
 }

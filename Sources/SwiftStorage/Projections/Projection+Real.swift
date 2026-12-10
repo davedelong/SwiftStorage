@@ -1,5 +1,5 @@
 //
-//  Matcher+Real.swift
+//  Projection+Real.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/7/26.
@@ -11,7 +11,7 @@ import Foundation
 
 // MARK: - Float
 
-extension Matcher where V == Float {
+extension Projection where V == Float {
     public static func < (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
@@ -27,17 +27,17 @@ extension Matcher where V == Float {
 }
 
 extension Sequence where Element == Float {
-    public func contains<T>(_ matcher: Matcher<T, Float>) -> Filter<T> { member(matcher) }
-    public func contains<T>(_ matcher: Matcher<T, Float?>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ projection: Projection<T, Float>) -> Filter<T> { member(projection) }
+    public func contains<T>(_ projection: Projection<T, Float?>) -> Filter<T> { member(projection) }
 }
 
 extension Sequence where Element == Float? {
-    public func contains<T>(_ matcher: Matcher<T, Float?>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ projection: Projection<T, Float?>) -> Filter<T> { member(projection) }
 }
 
 // MARK: - Double
 
-extension Matcher where V == Double {
+extension Projection where V == Double {
     public static func < (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
@@ -53,17 +53,17 @@ extension Matcher where V == Double {
 }
 
 extension Sequence where Element == Double {
-    public func contains<T>(_ matcher: Matcher<T, Double>) -> Filter<T> { member(matcher) }
-    public func contains<T>(_ matcher: Matcher<T, Double?>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ projection: Projection<T, Double>) -> Filter<T> { member(projection) }
+    public func contains<T>(_ projection: Projection<T, Double?>) -> Filter<T> { member(projection) }
 }
 
 extension Sequence where Element == Double? {
-    public func contains<T>(_ matcher: Matcher<T, Double?>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ projection: Projection<T, Double?>) -> Filter<T> { member(projection) }
 }
 
 // MARK: - Date
 
-extension Matcher where V == Date {
+extension Projection where V == Date {
     public static func < (lhs: Self, rhs: V) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: V, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
     public static func < (lhs: Self, rhs: Self) -> Filter<T> { filter(lhs, .less, rhs) }
@@ -79,10 +79,10 @@ extension Matcher where V == Date {
 }
 
 extension Sequence where Element == Date {
-    public func contains<T>(_ matcher: Matcher<T, Date>) -> Filter<T> { member(matcher) }
-    public func contains<T>(_ matcher: Matcher<T, Date?>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ projection: Projection<T, Date>) -> Filter<T> { member(projection) }
+    public func contains<T>(_ projection: Projection<T, Date?>) -> Filter<T> { member(projection) }
 }
 
 extension Sequence where Element == Date? {
-    public func contains<T>(_ matcher: Matcher<T, Date?>) -> Filter<T> { member(matcher) }
+    public func contains<T>(_ projection: Projection<T, Date?>) -> Filter<T> { member(projection) }
 }

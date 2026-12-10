@@ -1,5 +1,5 @@
 //
-//  Matcher+Range.swift
+//  Projection+Range.swift
 //  ORM
 //
 //  Created by Dave DeLong on 12/7/26.
@@ -10,7 +10,7 @@
 //
 // Ordering follows the stored form, as it does for the operators. An optional property that's nil isn't in any range.
 
-extension Matcher {
+extension Projection {
 
     internal func within(_ lower: V?, _ upper: (bound: V, op: FilterOperator)?) -> Filter<T> {
         Filter(.and(bounds(lower.map(FilterOperand.init), upper.map { (FilterOperand($0.bound), $0.op) })))
@@ -37,30 +37,30 @@ extension Range {
     /// ```swift
     /// try await store.fetch(Person.self) { (18 ..< 65).contains($0.age) }
     /// ```
-    public func contains<T>(_ matcher: Matcher<T, Bound>) -> Filter<T> { matcher.within(lowerBound, (upperBound, .less)) }
-    public func contains<T>(_ matcher: Matcher<T, Bound?>) -> Filter<T> { matcher.within(lowerBound, (upperBound, .less)) }
+    public func contains<T>(_ projection: Projection<T, Bound>) -> Filter<T> { projection.within(lowerBound, (upperBound, .less)) }
+    public func contains<T>(_ projection: Projection<T, Bound?>) -> Filter<T> { projection.within(lowerBound, (upperBound, .less)) }
 }
 
 extension ClosedRange {
     /// Matches values whose property is in the range.
-    public func contains<T>(_ matcher: Matcher<T, Bound>) -> Filter<T> { matcher.within(lowerBound, (upperBound, .lessOrEqual)) }
-    public func contains<T>(_ matcher: Matcher<T, Bound?>) -> Filter<T> { matcher.within(lowerBound, (upperBound, .lessOrEqual)) }
+    public func contains<T>(_ projection: Projection<T, Bound>) -> Filter<T> { projection.within(lowerBound, (upperBound, .lessOrEqual)) }
+    public func contains<T>(_ projection: Projection<T, Bound?>) -> Filter<T> { projection.within(lowerBound, (upperBound, .lessOrEqual)) }
 }
 
 extension PartialRangeFrom {
     /// Matches values whose property is in the range.
-    public func contains<T>(_ matcher: Matcher<T, Bound>) -> Filter<T> { matcher.within(lowerBound, nil) }
-    public func contains<T>(_ matcher: Matcher<T, Bound?>) -> Filter<T> { matcher.within(lowerBound, nil) }
+    public func contains<T>(_ projection: Projection<T, Bound>) -> Filter<T> { projection.within(lowerBound, nil) }
+    public func contains<T>(_ projection: Projection<T, Bound?>) -> Filter<T> { projection.within(lowerBound, nil) }
 }
 
 extension PartialRangeUpTo {
     /// Matches values whose property is in the range.
-    public func contains<T>(_ matcher: Matcher<T, Bound>) -> Filter<T> { matcher.within(nil, (upperBound, .less)) }
-    public func contains<T>(_ matcher: Matcher<T, Bound?>) -> Filter<T> { matcher.within(nil, (upperBound, .less)) }
+    public func contains<T>(_ projection: Projection<T, Bound>) -> Filter<T> { projection.within(nil, (upperBound, .less)) }
+    public func contains<T>(_ projection: Projection<T, Bound?>) -> Filter<T> { projection.within(nil, (upperBound, .less)) }
 }
 
 extension PartialRangeThrough {
     /// Matches values whose property is in the range.
-    public func contains<T>(_ matcher: Matcher<T, Bound>) -> Filter<T> { matcher.within(nil, (upperBound, .lessOrEqual)) }
-    public func contains<T>(_ matcher: Matcher<T, Bound?>) -> Filter<T> { matcher.within(nil, (upperBound, .lessOrEqual)) }
+    public func contains<T>(_ projection: Projection<T, Bound>) -> Filter<T> { projection.within(nil, (upperBound, .lessOrEqual)) }
+    public func contains<T>(_ projection: Projection<T, Bound?>) -> Filter<T> { projection.within(nil, (upperBound, .lessOrEqual)) }
 }

@@ -34,7 +34,7 @@ extension Store {
     }
 
     func tablesRead<T>(_ filter: Filter<T>, sort: Array<Sort<T>> = []) throws -> Set<Name<Table>> {
-        try connection.tablesRead(by: idSelect(Fetch(matching: filter, sort: sort)).sql)
+        try connection.tablesRead(by: idSelect(Query(matching: filter, sort: sort)).sql)
     }
 }
 
@@ -285,7 +285,7 @@ struct ChangeLogTests {
         let filter = Filter<ChangeBook> { $0.author.name == "name" }
         let changes = try await store.changes { store in
             let all = try store.operations.fetchAll(ChangeBook.self)
-            let matching = try store.operations.fetch(Fetch(matching: filter))
+            let matching = try store.operations.fetch(Query(matching: filter))
             let count = try store.operations.count(filter)
             let tables = try store.tablesRead(filter)
             #expect(all.count == 1 && matching.count == 1 && count == 1 && tables.isEmpty == false)
@@ -296,7 +296,7 @@ struct ChangeLogTests {
     @Test
     func tablesAFilterReads() async throws {
         let store = try store()
-        func tables(_ build: (Matcher<ChangeBook, ChangeBook>) -> Filter<ChangeBook>) async throws -> Set<Name<Table>> {
+        func tables(_ build: (Projection<ChangeBook, ChangeBook>) -> Filter<ChangeBook>) async throws -> Set<Name<Table>> {
             let filter = Filter(build)
             return try await store.tablesRead(filter)
         }

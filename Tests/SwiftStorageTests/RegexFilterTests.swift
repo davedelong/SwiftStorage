@@ -68,14 +68,14 @@ struct RegexFilterTests {
 
     /// Checks that a fetch finds what `swift` picks out of the same values, and that it's the ids expected:
     /// the database is held to Swift's semantics, and the ids keep both from being wrong together.
-    private func check(_ expected: Array<Int>, _ filter: (Matcher<RegexNote, RegexNote>) -> SwiftStorage.Filter<RegexNote>,
+    private func check(_ expected: Array<Int>, _ filter: (Projection<RegexNote, RegexNote>) -> SwiftStorage.Filter<RegexNote>,
                        swift: (RegexNote) -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         let fetched = try await noteStore().fetch(RegexNote.self, where: filter)
         #expect(fetched.map(\.id) == expected, sourceLocation: sourceLocation)
         #expect(fetched == notes.filter(swift), sourceLocation: sourceLocation)
     }
 
-    private func checkParents(_ expected: Array<Int>, _ filter: (Matcher<RegexParent, RegexParent>) -> SwiftStorage.Filter<RegexParent>,
+    private func checkParents(_ expected: Array<Int>, _ filter: (Projection<RegexParent, RegexParent>) -> SwiftStorage.Filter<RegexParent>,
                               swift: (RegexParent) -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         let store = try Store(schema: try Schema(RegexParent.self), location: .memory)
         for parent in parents { try await store.save(parent) }
@@ -84,8 +84,8 @@ struct RegexFilterTests {
         #expect(parents.filter(swift).map(\.id) == expected, sourceLocation: sourceLocation)
     }
 
-    private func sql(_ filter: (Matcher<RegexNote, RegexNote>) -> SwiftStorage.Filter<RegexNote>) throws -> (String, Array<SQLiteValue>) {
-        let compiled = try FilterCompiler.compile(filter(Matcher()), schema: try Schema(RegexNote.self))
+    private func sql(_ filter: (Projection<RegexNote, RegexNote>) -> SwiftStorage.Filter<RegexNote>) throws -> (String, Array<SQLiteValue>) {
+        let compiled = try FilterCompiler.compile(filter(Projection()), schema: try Schema(RegexNote.self))
         return (try compiled.condition.sql(), compiled.bindings)
     }
 
@@ -93,7 +93,7 @@ struct RegexFilterTests {
 
     @Test
     func eachMethodCapturesItsKindOfMatch() {
-        let text = Matcher<RegexNote, RegexNote>().text
+        let text = Projection<RegexNote, RegexNote>().text
         let expected: Array<(SwiftStorage.Filter<RegexNote>, FilterRegex.Match)> = [
             (text.contains(/a/), .anywhere), (text.starts(with: /a/), .prefix), (text.wholeMatch(of: /a/), .whole),
         ]
@@ -274,7 +274,7 @@ struct RegexFilterTests {
 
     @Test
     func aFilterCanBeUsedAgain() async throws {
-        let filter = Matcher<RegexNote, RegexNote>().text.contains(/^\d/)
+        let filter = Projection<RegexNote, RegexNote>().text.contains(/^\d/)
         let first = try await noteStore()
         let second = try await noteStore()
         for store in [first, second, first] {
@@ -284,7 +284,7 @@ struct RegexFilterTests {
 
     @Test
     func aFilterCanBeUsedByManyStoresAtOnce() async throws {
-        let filter = Matcher<RegexNote, RegexNote>().text.contains(/^\d/)
+        let filter = Projection<RegexNote, RegexNote>().text.contains(/^\d/)
         let results = try await withThrowingTaskGroup(of: Array<Int>.self) { group in
             for _ in 0 ..< 8 {
                 group.addTask { try await self.noteStore().fetch(RegexNote.self, matching: filter).map(\.id) }

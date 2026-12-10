@@ -17,24 +17,24 @@ extension Store {
     /// Which values to change is decided before any of them are.
     /// If `change` throws, or changes a value's id, then nothing is changed.
     @discardableResult
-    nonisolated(nonsending) public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Filter<T>,
+    nonisolated(nonsending) public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Projection<T, T>) -> Filter<T>,
                                                                 _ change: sending (inout T) throws -> Void) async throws(StoreError) -> Int {
-        try await updateValues(Fetch(type, where: filter), change)
+        try await updateValues(Query(type, where: filter), change)
     }
     @discardableResult
-    nonisolated(nonsending) public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Matcher<T, T>) -> Matcher<T, Bool>,
+    nonisolated(nonsending) public func update<T: Identifiable>(_ type: T.Type = T.self, where filter: (Projection<T, T>) -> Projection<T, Bool>,
                                                                 _ change: sending (inout T) throws -> Void) async throws(StoreError) -> Int {
-        try await updateValues(Fetch(type, where: filter), change)
+        try await updateValues(Query(type, where: filter), change)
     }
     @discardableResult
     nonisolated(nonsending) public func update<T: Identifiable>(_ type: T.Type = T.self, matching filter: Filter<T>,
                                                                 _ change: sending (inout T) throws -> Void) async throws(StoreError) -> Int {
-        try await updateValues(Fetch(matching: filter), change)
+        try await updateValues(Query(matching: filter), change)
     }
 
     // T isn't constrained, as for StoreOperations.delete
-    private func updateValues<T>(_ fetch: Fetch<T>, _ change: sending (inout T) throws -> Void) throws(StoreError) -> Int {
-        try write { try $0.update(fetch, change) }
+    private func updateValues<T>(_ query: Query<T>, _ change: sending (inout T) throws -> Void) throws(StoreError) -> Int {
+        try write { try $0.update(query, change) }
     }
 
 }

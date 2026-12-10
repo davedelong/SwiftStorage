@@ -82,7 +82,7 @@ struct TableRecordingTests {
     @Test
     func sortingRecordsWhatItReads() async throws {
         let store = try await store()
-        let sorted = await tables(store) { _ = try $0.count(Fetch(RecordBook.self, sort: { $0.author.name.ascending() })) }
+        let sorted = await tables(store) { _ = try $0.count(Query(RecordBook.self, sort: { $0.author.name.ascending() })) }
         // counting doesn't sort
         #expect(sorted == ["Q_RecordBook"])
         let fetched = await tables(store) { _ = try $0.fetchAll(RecordBook.self, sort: { $0.author.name.ascending() }) }
@@ -185,7 +185,7 @@ struct TableRecordingTests {
     func cachedTablesAreTheSame() async throws {
         let store = try await store()
         let cache = TablesReadCache()
-        let sql = try await store.schema.idSelect(Fetch(RecordBook.self) { $0.author.name == "Ann" }).sql
+        let sql = try await store.schema.idSelect(Query(RecordBook.self) { $0.author.name == "Ann" }).sql
         let first = try await store.readOperations { try cache.tables(readBy: sql, using: $0.executor) }
         let second = try await store.readOperations { try cache.tables(readBy: sql, using: $0.executor) }
         #expect(first == second)

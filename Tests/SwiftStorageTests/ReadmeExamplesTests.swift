@@ -238,7 +238,7 @@ enum ReadmeExamples {
             #expect(ebooks == 1)
             #expect(anyUntagged)
 
-            let recent = Fetch(Book.self, sort: { $0.published.descending() }, limit: 10) { $0.isAvailable }
+            let recent = Query(Book.self, sort: { $0.published.descending() }, limit: 10) { $0.isAvailable }
             let recentBooks = try await store.fetch(recent)
             let howMany = try await store.count(recent)
             #expect(recentBooks.map(\.id) == [1, 2])
@@ -284,7 +284,7 @@ enum ReadmeExamples {
             #expect(ada?.name == "Ada")
             #expect(adasBooks.map(\.id) == [1, 2])
 
-            let shelf = try await store.fetch(Fetch(Author.self), Fetch(Book.self) { $0.isAvailable }) { authors, books in
+            let shelf = try await store.fetch(Query(Author.self), Query(Book.self) { $0.isAvailable }) { authors, books in
                 Shelf(authors: authors, books: books)
             }
             #expect(shelf.authors.count == 2)
@@ -305,7 +305,7 @@ enum ReadmeExamples {
                 Shelf(authors: try reader.fetchAll(Author.self), books: try reader.fetch(Book.self) { $0.isAvailable })
             }
             request.value     // nil until request.isLoaded
-            let counts = store.observe(Fetch(Author.self), Fetch(Book.self)) { authors, books in "\(authors.count) authors, \(books.count) books" }
+            let counts = store.observe(Query(Author.self), Query(Book.self)) { authors, books in "\(authors.count) authors, \(books.count) books" }
             try await until { request.isLoaded && counts.isLoaded }
             #expect(request.value?.books.map(\.id) == [1, 2])
             #expect(counts.value == "2 authors, 3 books")
