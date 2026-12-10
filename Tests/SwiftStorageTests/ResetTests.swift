@@ -133,4 +133,50 @@ struct ResetTests {
         #expect(store.wasReset == false)
         try await store.save(ResetThing(id: 1))
     }
+
+    @Test
+    func theDefaultMigratorThrowsByDefault() async throws {
+        try seed(incompatible)
+        #expect(DefaultMigrator().onIncompatibleSchema == .throw)
+        #expect { try Store(schema: Schema(types: [ResetThing.self]), location: .file(file)) } throws: { error in
+            guard case .incompatibleTable("Q_ResetThing", _) = error as? StoreError else { return false }
+            return true
+        }
+        #expect(try tables().contains("Unrelated"))
+    }
+
+    @Test
+    func theDefaultMigratorResets() async throws {
+        try seed(incompatible)
+        let schema = try Schema(types: [ResetThing.self])
+        let store = try Store(schema: schema, location: .file(file), migrator: DefaultMigrator(onIncompatibleSchema: .reset))
+        #expect(store.wasReset)
+        #expect(try tables().contains("Unrelated") == false)
+    }
+
+    /// Migrates only the way `DefaultMigrator` does, without any way to reset.
+    private struct PlainMigrator: StoreMigrator {
+        func migrate(to schema: Schema, using connection: any SQLExecutor) throws {
+            try DefaultMigrator(onIncompatibleSchema: .reset).migrate(to: schema, using: connection)
+        }
+    }
+
+    @Test
+    func otherMigratorsDontReset() async throws {
+        try seed(incompatible)
+        let schema = try Schema(types: [ResetThing.self])
+        #expect { try Store(schema: schema, location: .file(file), migrator: PlainMigrator()) } throws: { error in
+            guard case .incompatibleTable("Q_ResetThing", _) = error as? StoreError else { return false }
+            return true
+        }
+        #expect(try tables().contains("Unrelated"))
+
+        try FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(atPath: file.path(percentEncoded: false) + "-wal")
+        try? FileManager.default.removeItem(atPath: file.path(percentEncoded: false) + "-shm")
+        let store = try Store(schema: schema, location: .file(file), migrator: PlainMigrator())
+        #expect(store.wasReset == false)
+        try await store.save(ResetThing(id: 1))
+        #expect(try await store.fetchAll(ResetThing.self) == [ResetThing(id: 1)])
+    }
 }

@@ -68,8 +68,6 @@ public actor Store {
     /// The tables that statements the store has run read.
     nonisolated internal let tablesReadCache = TablesReadCache()
     
-    private let migrator: any StoreMigrator
-    
     private var isDestroyed = false
 
     /// What a store does when its database file has tables that are incompatible with its schema.
@@ -101,7 +99,7 @@ public actor Store {
         do {
             let types = [first] + others
             let schema = try Schema(types: types)
-            try self.init(schema: schema, location: location, onIncompatibleSchema: onIncompatibleSchema)
+            try self.init(schema: schema, location: location, migrator: DefaultMigrator(onIncompatibleSchema: onIncompatibleSchema))
         } catch {
             throw StoreError(error)
         }
@@ -111,28 +109,16 @@ public actor Store {
     ///
     /// Any number of stores can have the same file open, in this process or others, and each sees what the others change.
     ///
-    /// If the file has a table that can't be migrated to the schema, `onIncompatibleSchema` says whether to throw or start over.
+    /// `migrator` decides what happens to a file with a table that can't be migrated to the schema.
     /// An in-memory location always starts out empty.
-    internal init(schema: Schema, location: Location = .default, onIncompatibleSchema: IncompatibleSchemaAction = .throw) throws(StoreError) {
+    internal init(schema: Schema, location: Location = .default, migrator: some StoreMigrator = DefaultMigrator()) throws(StoreError) {
         self.schema = schema
         self.location = location
         self.tables = schema.storedTables
-        self.migrator = DefaultMigrator()
 
         do {
-            var connection = try OpenFile.connect(to: location, hooks: hooks)
-            do {
-                try migrator.migrate(to: schema, using: connection)
-                wasReset = false
-            } catch StoreError.incompatibleTable(let table, let problems) {
-                guard onIncompatibleSchema == .reset, case .file(let url, _) = location else {
-                    throw StoreError.incompatibleTable(table, problems)
-                }
-                try OpenFile.reset(connection, at: url)
-                connection = try OpenFile.connect(to: location, hooks: hooks)
-                try migrator.migrate(to: schema, using: connection)
-                wasReset = true
-            }
+            let (connection, wasReset) = try migrator.connect(to: location, migrating: schema, hooks: hooks)
+            self.wasReset = wasReset
             self.connection = connection
             let changes = ChangeLog()
             self.changes = changes

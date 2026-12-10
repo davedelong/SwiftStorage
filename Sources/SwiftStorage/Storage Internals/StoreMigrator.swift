@@ -8,13 +8,47 @@
 import SQLite3
 import SQLiteSyntax
 
-internal protocol StoreMigrator {
+internal protocol StoreMigrator: Sendable {
     /// Makes the database's tables the ones that `schema` needs. If it can't, it doesn't change anything.
     func migrate(to schema: Schema, using connection: any SQLExecutor) throws
+
+    /// Connects to the database at `location` for a store, and migrates it to `schema`.
+    ///
+    /// `wasReset` is whether its database had to be deleted and started over.
+    func connect(to location: Store.Location, migrating schema: Schema, hooks: StatementHooks) throws -> sending (connection: Connection, wasReset: Bool)
+}
+
+extension StoreMigrator {
+
+    func connect(to location: Store.Location, migrating schema: Schema, hooks: StatementHooks) throws -> sending (connection: Connection, wasReset: Bool) {
+        let connection = try OpenFile.connect(to: location, hooks: hooks)
+        try migrate(to: schema, using: connection)
+        return (connection, false)
+    }
 }
 
 struct DefaultMigrator: StoreMigrator {
-    
+
+    /// What to do with a database file that has tables it can't migrate.
+    var onIncompatibleSchema: Store.IncompatibleSchemaAction = .throw
+
+    func connect(to location: Store.Location, migrating schema: Schema, hooks: StatementHooks) throws -> sending (connection: Connection, wasReset: Bool) {
+        let connection = try OpenFile.connect(to: location, hooks: hooks)
+        do {
+            try migrate(to: schema, using: connection)
+            return (connection, false)
+        } catch StoreError.incompatibleTable(let table, let problems) {
+            // an in-memory database is always new, so there's nothing it could start over from
+            guard onIncompatibleSchema == .reset, case .file(let url, _) = location else {
+                throw StoreError.incompatibleTable(table, problems)
+            }
+            try OpenFile.reset(connection, at: url)
+            let connection = try OpenFile.connect(to: location, hooks: hooks)
+            try migrate(to: schema, using: connection)
+            return (connection, true)
+        }
+    }
+
     func migrate(to schema: Schema, using connection: any SQLExecutor) throws {
         // Rebuilding a table drops the original, which mustn't delete everything that refers to it, or have to leave
         // triggers that still make sense. These can't be changed during a transaction.
