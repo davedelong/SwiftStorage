@@ -131,7 +131,7 @@ struct ResetTests {
         try seed(incompatible)
         let store = try Store(storing: ResetThing.self, location: .file(file, protection: .complete), onIncompatibleSchema: .reset)
         #expect(store.wasReset)
-        let flag = Store.FileProtection.complete.openFlag
+        let flag = FileProtectionType.complete.openFlag
         #expect(await store.writerFlags & flag == flag)
         try await store.save(ResetThing(id: 1))
     }

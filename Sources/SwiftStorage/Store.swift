@@ -17,7 +17,7 @@ public actor Store {
         /// A database file, which is created if it doesn't already exist.
         ///
         /// `protection` is when the file can be used while the device is locked. Without it, that's up to the system, and an existing file isn't changed.
-        case file(URL, protection: FileProtection? = nil)
+        case file(URL, protection: FileProtectionType? = nil)
 
         /// A database file in the user's Application Support folder, in a folder of its own named for the app.
         ///
@@ -26,7 +26,7 @@ public actor Store {
         public static var `default`: Location { .file(defaultURL) }
 
         /// The same file as `default`, which can be used when `protection` says.
-        public static func `default`(protection: FileProtection) -> Location { .file(defaultURL, protection: protection) }
+        public static func `default`(protection: FileProtectionType) -> Location { .file(defaultURL, protection: protection) }
 
         internal static var defaultURL: URL {
             url(in: applicationSupport, bundleIdentifier: Bundle.main.bundleIdentifier, processName: ProcessInfo.processInfo.processName)
@@ -65,6 +65,7 @@ public actor Store {
     }
     // constant so that live queries can use it without waiting for the actor, which could be busy with a transaction
     nonisolated internal let liveOptions: LiveOptions
+    
     /// The tables that statements the store has run read.
     nonisolated internal let tablesReadCache = TablesReadCache()
     

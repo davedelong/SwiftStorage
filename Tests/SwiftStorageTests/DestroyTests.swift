@@ -213,8 +213,8 @@ struct DestroyTests {
         #expect(try others().isEmpty)
     }
 
-    @Test(arguments: Store.FileProtection.allCases)
-    func protectedFiles(_ protection: Store.FileProtection) async throws {
+    @Test(arguments: FileProtectionType.knownCases)
+    func protectedFiles(_ protection: FileProtectionType) async throws {
         let store = try await open(.file(file, protection: protection))
         try await store.destroy()
         #expect(exists() == false)

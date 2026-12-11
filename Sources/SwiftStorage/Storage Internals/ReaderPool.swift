@@ -17,7 +17,7 @@ internal final class ReaderPool: Sendable {
     private final class Reader: @unchecked Sendable {
         let connection: Connection
 
-        init(_ url: URL, protection: Store.FileProtection?, hooks: StatementHooks?, registration: OpenFiles.Registration?) throws(SQLiteError) {
+        init(_ url: URL, protection: FileProtectionType?, hooks: StatementHooks?, registration: OpenFiles.Registration?) throws(SQLiteError) {
             connection = try Connection(location: .file(url, protection: protection), readOnly: true, hooks: hooks, registration: registration)
         }
     }
@@ -33,7 +33,7 @@ internal final class ReaderPool: Sendable {
     }
 
     private let url: URL
-    private let protection: Store.FileProtection?
+    private let protection: FileProtectionType?
     private let hooks: StatementHooks?
     // weak, because only a connection has anything open
     private weak let registration: OpenFiles.Registration?
@@ -43,7 +43,7 @@ internal final class ReaderPool: Sendable {
     /// How many connections are open.
     var count: Int { state.withLock { $0.count } }
 
-    init(_ url: URL, protection: Store.FileProtection? = nil, hooks: StatementHooks? = nil,
+    init(_ url: URL, protection: FileProtectionType? = nil, hooks: StatementHooks? = nil,
          registration: OpenFiles.Registration? = nil, limit: Int = 4) {
         self.url = url
         self.protection = protection

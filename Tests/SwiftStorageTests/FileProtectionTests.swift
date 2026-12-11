@@ -12,8 +12,6 @@ import Testing
 
 struct ProtectedThing: Identifiable, Equatable { var id: Int }
 
-private typealias Protection = Store.FileProtection
-
 private let flagMask: Int32 = 0x00700000
 
 extension Store {
@@ -36,7 +34,7 @@ struct FileProtectionTests {
         file = try #require(TemporaryFolder.current).appending(path: "store.db")
     }
 
-    private func open(_ protection: Store.FileProtection?) async throws -> Store {
+    private func open(_ protection: FileProtectionType?) async throws -> Store {
         let store = try Store(storing: ProtectedThing.self, location: .file(file, protection: protection))
         // so that there's a write-ahead log
         try await store.save(ProtectedThing(id: .random(in: 0 ... .max)))
@@ -57,13 +55,14 @@ struct FileProtectionTests {
 
     // MARK: - Opening
 
-    @Test(arguments: Store.FileProtection.allCases)
-    func everyConnectionIsProtected(_ protection: Store.FileProtection) async throws {
+    @Test(arguments: FileProtectionType.knownCases)
+    func everyConnectionIsProtected(_ protection: FileProtectionType) async throws {
         let expected: Int32 = switch protection {
             case .complete: 0x00100000
             case .completeUnlessOpen: 0x00200000
             case .completeUntilFirstUserAuthentication: 0x00300000
-            case .unprotected: 0x00400000
+            case .none: 0x00400000
+            default: 0x00000000
         }
         let store = try await open(protection)
         #expect(await store.writerFlags & flagMask == expected)
@@ -86,25 +85,25 @@ struct FileProtectionTests {
     // MARK: - Files
 
     // a Mac can't have files with none
-    @Test(arguments: [Store.FileProtection.complete, .completeUnlessOpen, .completeUntilFirstUserAuthentication])
-    func newFiles(_ protection: Store.FileProtection) async throws {
+    @Test(arguments: [FileProtectionType.complete, .completeUnlessOpen, .completeUntilFirstUserAuthentication])
+    func newFiles(_ protection: FileProtectionType) async throws {
         guard try isSupported() else { return }
         let store = try await open(protection)
-        #expect(try type() == protection.type)
-        #expect(try type("-wal") == protection.type)
+        #expect(try type() == protection)
+        #expect(try type("-wal") == protection)
         // it can't be completely protected, since it's mapped into memory
-        #expect(try type("-shm") == (protection == .complete ? .completeUntilFirstUserAuthentication : protection.type))
+        #expect(try type("-shm") == (protection == .complete ? .completeUntilFirstUserAuthentication : protection))
         withExtendedLifetime(store) { }
     }
 
     @Test
     func changingIt() async throws {
         guard try isSupported() else { return }
-        for protection in [nil, .complete, .completeUnlessOpen, .completeUntilFirstUserAuthentication, .complete] as Array<Store.FileProtection?> {
+        for protection in [nil, .complete, .completeUnlessOpen, .completeUntilFirstUserAuthentication, .complete] as Array<FileProtectionType?> {
             let store = try await open(protection)
             if let protection {
-                #expect(try type() == protection.type)
-                #expect(try type("-wal") == protection.type)
+                #expect(try type() == protection)
+                #expect(try type("-wal") == protection)
             }
             withExtendedLifetime(store) { }
         }
@@ -118,7 +117,7 @@ struct FileProtectionTests {
     func changingFilesThatAreInUse() async throws {
         guard try isSupported() else { return }
         let store = try await open(.completeUntilFirstUserAuthentication)
-        try Protection.complete.apply(to: file)
+        try FileProtectionType.complete.apply(to: file)
         #expect(try type() == .complete)
         #expect(try type("-wal") == .complete)
         #expect(try type("-shm") == .completeUntilFirstUserAuthentication)
@@ -128,7 +127,7 @@ struct FileProtectionTests {
 
     @Test
     func filesThatDoNotExist() throws {
-        try Protection.complete.apply(to: file)
+        try FileProtectionType.complete.apply(to: file)
         #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) == false)
     }
 

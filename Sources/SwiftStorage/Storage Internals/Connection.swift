@@ -113,7 +113,7 @@ internal final class Connection: SQLExecutor {
         self.hooks = hooks
         self.registration = registration
         let path: String
-        var protection: Store.FileProtection?
+        var protection: FileProtectionType?
         var protectedFile: URL?
         switch location {
             case .memory:
@@ -121,7 +121,7 @@ internal final class Connection: SQLExecutor {
             case .file(let url, let requested):
                 path = url.path(percentEncoded: false)
                 protection = requested
-                if let requested, requested != .unprotected { protectedFile = url }
+                if let requested, requested != .none { protectedFile = url }
         }
         
         if readOnly == false, let protection, case .file(let url, _) = location {
