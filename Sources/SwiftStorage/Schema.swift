@@ -40,6 +40,9 @@ internal struct Schema: Sendable {
             unprocessed.append(contentsOf: type.storedTypes)
             
             guard type.isComposite else { continue }
+            
+            if Schema.isReserved(String(describing: type.rawType)) { throw .reservedTypeName(type.rawType) }
+            if let field = type.fields?.first(where: { Schema.isReserved($0.name) }) { throw .reservedFieldName(type.rawType, field.name) }
 
             types.append(type)
         }
@@ -79,6 +82,15 @@ internal struct Schema: Sendable {
             if case .multiValue(let owner, _) = $0.kind { return owner.id == type }
             return false
         }
+    }
+    
+    /// SwiftStorage names its own tables, indexes, and triggers with these prefixes, so stored types and fields can't use them.
+    internal static let reservedPrefixes = ["Q_", "QSS_"]
+    
+    /// Whether `name` begins with a reserved prefix. SQLite ignores case in names, so this does too.
+    internal static func isReserved(_ name: String) -> Bool {
+        let name = name.uppercased()
+        return reservedPrefixes.contains { name.hasPrefix($0) }
     }
     
     internal var coreTypes: Array<any Any.Type> { types.map(\.rawType) }

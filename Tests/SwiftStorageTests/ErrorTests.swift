@@ -18,7 +18,8 @@ struct ErrorTests {
     func schemaErrorsAreEqualWhenTheyHaveTheSameDetails() {
         let errors: Array<SchemaError> = [
             .emptySchema, .unsupportedType(Int.self), .unsupportedType(String.self), .emptyType(Int.self), .invalidFieldName(Int.self, "a"), .invalidFieldName(Int.self, "b"),
-            .invalidFieldName(String.self, "a"), .invalidIdentifierType(Int.self), .identifierCannotBeOptional(Int.self), .invalidNestedOptional(Int.self, "a"),
+            .invalidFieldName(String.self, "a"), .reservedTypeName(Int.self), .reservedTypeName(String.self), .reservedFieldName(Int.self, "a"), .reservedFieldName(Int.self, "b"), .reservedFieldName(String.self, "a"),
+            .invalidIdentifierType(Int.self), .identifierCannotBeOptional(Int.self), .invalidNestedOptional(Int.self, "a"),
             .multiValueFieldsCannotBeOptional(Int.self, "a"), .multiValueFieldsCannotBeNested(Int.self, "a"), .multiValueFieldsCannotNestOptionals(Int.self, "a"),
             .dictionaryKeyCannotBeOptional(Int.self, "a"), .dictionaryKeyMustBePrimitive(Int.self, "a"),
         ]

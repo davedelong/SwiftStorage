@@ -23,6 +23,14 @@ public enum SchemaError: Error {
     /// For example, it has an `id` field, but the type is not `Identifiable`.
     case invalidFieldName(any Any.Type, String)
     
+    /// The name of a type in the schema begins with a prefix that SwiftStorage reserves for itself, `Q_` or `QSS_`.
+    /// Like SQLite, the check ignores case, so `q_` and `qss_` are reserved too.
+    case reservedTypeName(any Any.Type)
+    
+    /// A stored property of the type has a name that begins with a prefix that SwiftStorage reserves for itself, `Q_` or `QSS_`.
+    /// Like SQLite, the check ignores case, so `q_` and `qss_` are reserved too.
+    case reservedFieldName(any Any.Type, String)
+    
     /// An Identifiable's id must be a primitive, or a struct made only of (non-optional) primitives and structs like it
     case invalidIdentifierType(any Any.Type)
     
@@ -60,6 +68,10 @@ extension SchemaError: Equatable {
                 return isEqual(l, r)
                 
             case (.invalidFieldName(let lT, let lN), .invalidFieldName(let rT, let rN)):
+                return isEqual(lT, rT) && lN == rN
+            case (.reservedTypeName(let l), .reservedTypeName(let r)):
+                return isEqual(l, r)
+            case (.reservedFieldName(let lT, let lN), .reservedFieldName(let rT, let rN)):
                 return isEqual(lT, rT) && lN == rN
             case (.invalidIdentifierType(let l), .invalidIdentifierType(let r)):
                 return isEqual(l, r)

@@ -10,6 +10,12 @@ This means that SwiftStorage completely bypasses any custom initializer or valid
 
 Methods and computed properties on a type are also ignored. The one exception to this is that SwiftStorage will allow a _computed_ `id` field for `Identifiable`-conforming types.
 
+## Avoid Reserved Names
+
+SwiftStorage names its own tables, indexes, and triggers with the prefixes `Q_` and `QSS_`. A stored type or stored property whose name begins with either prefix is rejected with ``SchemaError/reservedTypeName(_:)`` or ``SchemaError/reservedFieldName(_:_:)`` when the store is created. SQLite ignores case in names, so lowercase versions like `q_` and `qss_` are reserved too.
+
+Only a type's own name counts: a type nested inside an enum named `Q_Models` is fine, as long as its own name doesn't begin with a reserved prefix.
+
 ## Prefer Shallow Hierarchies
 
 SwiftStorage fetches full and complete structs. Deep or recursive hierarchies can cause unnecessary fetches. For example, consider a recursive structure like this:

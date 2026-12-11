@@ -162,6 +162,80 @@ struct SchemaTests {
         #expect(throws: SchemaError.invalidNestedOptional(Inner.self, "name"), performing: { try Schema(Outer.self) })
     }
     
+    // MARK: - Reserved names
+    
+    @Test func reservedTypeNames() {
+        struct Q_Thing { let a: String }
+        struct QSS_Thing { let a: String }
+        #expect(throws: SchemaError.reservedTypeName(Q_Thing.self), performing: { try Schema(Q_Thing.self) })
+        #expect(throws: SchemaError.reservedTypeName(QSS_Thing.self), performing: { try Schema(QSS_Thing.self) })
+    }
+    
+    @Test func reservedTypeNamesIgnoreCase() {
+        // SQLite ignores case in names
+        struct q_thing { let a: String }
+        struct Qss_Thing { let a: String }
+        #expect(throws: SchemaError.reservedTypeName(q_thing.self), performing: { try Schema(q_thing.self) })
+        #expect(throws: SchemaError.reservedTypeName(Qss_Thing.self), performing: { try Schema(Qss_Thing.self) })
+    }
+    
+    @Test func reservedIdentifiableTypeName() {
+        struct Q_Thing: Identifiable { let id: Int }
+        #expect(throws: SchemaError.reservedTypeName(Q_Thing.self), performing: { try Schema(Q_Thing.self) })
+    }
+    
+    @Test func reservedFieldNames() {
+        struct A { let Q_a: String }
+        struct B { let name: String; let QSS_b: Int? }
+        struct C { let QSS_c: Set<String> }
+        #expect(throws: SchemaError.reservedFieldName(A.self, "Q_a"), performing: { try Schema(A.self) })
+        #expect(throws: SchemaError.reservedFieldName(B.self, "QSS_b"), performing: { try Schema(B.self) })
+        #expect(throws: SchemaError.reservedFieldName(C.self, "QSS_c"), performing: { try Schema(C.self) })
+    }
+    
+    @Test func reservedFieldNamesIgnoreCase() {
+        struct A { let q_a: String }
+        struct B { let qss_b: String }
+        #expect(throws: SchemaError.reservedFieldName(A.self, "q_a"), performing: { try Schema(A.self) })
+        #expect(throws: SchemaError.reservedFieldName(B.self, "qss_b"), performing: { try Schema(B.self) })
+    }
+    
+    @Test func reservedNamesInTransitiveTypes() {
+        // types reached through fields, collections, and references are checked too
+        struct Q_Inner { let a: String }
+        struct HasInner { let inner: Q_Inner }
+        struct Element { let QSS_e: String }
+        struct HasElements { let elements: Array<Element> }
+        struct Value { let q_v: String }
+        struct HasValues { let values: Dictionary<String, Value> }
+        #expect(throws: SchemaError.reservedTypeName(Q_Inner.self), performing: { try Schema(HasInner.self) })
+        #expect(throws: SchemaError.reservedFieldName(Element.self, "QSS_e"), performing: { try Schema(HasElements.self) })
+        #expect(throws: SchemaError.reservedFieldName(Value.self, "q_v"), performing: { try Schema(HasValues.self) })
+    }
+    
+    @Test func reservedNameOfANestedType() throws {
+        // only a type's own name counts, not the names of the types it's nested in
+        enum Q_Namespace { struct Thing { let a: String } }
+        enum Namespace { struct Q_Thing { let a: String } }
+        _ = try Schema(Q_Namespace.Thing.self)
+        #expect(throws: SchemaError.reservedTypeName(Namespace.Q_Thing.self), performing: { try Schema(Namespace.Q_Thing.self) })
+    }
+    
+    @Test func namesThatOnlyLookReserved() throws {
+        struct Q { let Q: String; let QSS: String; let QS_a: String; let Qa_b: String; let SQ_a: String; let a_Q_b: String; let quantity: Int }
+        struct QSSThing { let qss: String }
+        struct Quote { let QSSa_: String }
+        _ = try Schema(Q.self, QSSThing.self, Quote.self)
+    }
+    
+    @Test func reservedPrefixesCoverInternalTables() throws {
+        // the names SwiftStorage gives its own tables use the reserved prefixes
+        #expect(Schema.isReserved(SharedChanges.tableName))
+        let tables = try Schema(SchemaTagged.self).storedTables
+        #expect(tables.isEmpty == false)
+        #expect(tables.allSatisfy { Schema.isReserved($0.tableName.value) })
+    }
+    
     // MARK: - Stored tables
     
     @Test
