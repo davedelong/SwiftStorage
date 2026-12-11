@@ -276,6 +276,19 @@ enum DocsExamples {
         }
 
         @Test
+        func combiningRelatedValues() async throws {
+            try await saveAll()
+            let allAuthors = Query(Author.self)
+            let availableBooks = Query(Book.self) { $0.isAvailable }
+
+            let shelf = try await store.fetch(allAuthors, availableBooks) { authors, books in
+                Shelf(authors: authors, books: books)
+            }
+            #expect(shelf.authors.count == 2)
+            #expect(shelf.books.map(\.id) == [1, 2])
+        }
+
+        @Test
         func readingSeveralThingsAtOnce() async throws {
             try await saveAll()
             let (ada, adasBooks) = try await store.read { reader in
@@ -485,6 +498,83 @@ enum DocsTaggedIDs {
                 #expect(corner.map(\.id) == [1])
                 await #expect(throws: StoreError.self) { try await store.save(Order(id: 2, shopID: "elsewhere")) }
             }
+        }
+    }
+}
+#endif
+
+// MARK: - Schema Design
+
+enum DocsSchemaDesign {
+
+    /// A folder that holds its children, so fetching it fetches all of them.
+    enum Deep {
+        struct Folder: Identifiable {
+            let id: UUID
+            let name: String
+            let children: Array<Folder>
+        }
+    }
+
+    /// A folder that's fetched without its children.
+    enum Shallow {
+        struct Folder: Identifiable {
+            let id: UUID
+            let name: String
+        }
+
+        struct FolderContents {
+            let owner: Folder
+            let children: Array<Folder>
+        }
+    }
+
+    @Suite
+    struct Examples {
+        @Test
+        func deepFoldersFetchEverythingInThem() async throws {
+            let grandchild = Deep.Folder(id: UUID(), name: "c", children: [])
+            let child = Deep.Folder(id: UUID(), name: "b", children: [grandchild])
+            let root = Deep.Folder(id: UUID(), name: "a", children: [child])
+            let store = try Store(storing: Deep.Folder.self, location: .memory)
+            try await store.save(root)
+            let fetched = try await store.fetch(Deep.Folder.self, id: root.id)
+            #expect(fetched?.children.first?.children.first?.name == "c")
+        }
+
+        @Test
+        func shallowFoldersAreFetchedOnTheirOwn() async throws {
+            let (root, child) = (Shallow.Folder(id: UUID(), name: "a"), Shallow.Folder(id: UUID(), name: "b"))
+            let store = try Store(storing: Shallow.FolderContents.self, location: .memory)
+            try await store.save(contentsOf: [Shallow.FolderContents(owner: root, children: [child])])
+            #expect(try await store.fetchAll(Shallow.Folder.self).count == 2)
+            let contents = try await store.fetch(Shallow.FolderContents.self) { $0.owner.id == root.id }
+            #expect(contents.first?.children.map(\.name) == ["b"])
+        }
+    }
+}
+
+#if Tagged
+enum DocsTaggedFolders {
+
+    struct Folder: Identifiable {
+        typealias ID = Tagged<Folder, UUID>
+
+        let id: ID
+        let name: String
+        let children: Array<Folder.ID>
+    }
+
+    @Suite
+    struct Examples {
+        @Test
+        func foldersHoldTheirChildrensIDs() async throws {
+            let child = Folder(id: Folder.ID(UUID()), name: "b", children: [])
+            let root = Folder(id: Folder.ID(UUID()), name: "a", children: [child.id])
+            let store = try Store(storing: Folder.self, location: .memory)
+            try await store.save(child, root)
+            let fetched = try await store.fetch(Folder.self, id: root.id)
+            #expect(fetched?.children == [child.id])
         }
     }
 }
