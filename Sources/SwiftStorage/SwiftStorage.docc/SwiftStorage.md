@@ -17,6 +17,7 @@ SwiftStorage asks as little of you as possible. Your types stay plain structs an
 ### Essentials
 
 - <doc:Usage>
+- <doc:SchemaDesign>
 - ``Store``
 
 ### Working with Stores

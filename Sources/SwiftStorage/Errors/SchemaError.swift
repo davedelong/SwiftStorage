@@ -8,7 +8,48 @@
 
 import Foundation
 
-public enum SchemaError: Error, Equatable {
+public enum SchemaError: Error {
+    
+    /// There are no types in the schema
+    case emptySchema
+    
+    /// One of the types present in the schema is an unsupported type, like a class or actor
+    case unsupportedType(any Any.Type)
+    
+    /// One of the types present in the schema has no fields, so there's nothing to save
+    case emptyType(any Any.Type)
+    
+    /// The type contains a stored property with a disallowed name.
+    /// For example, it has an `id` field, but the type is not `Identifiable`.
+    case invalidFieldName(any Any.Type, String)
+    
+    /// An Identifiable's id must be a primitive, or a struct made only of (non-optional) primitives and structs like it
+    case invalidIdentifierType(any Any.Type)
+    
+    /// An Identifiable's id may not be an optional value
+    case identifierCannotBeOptional(any Any.Type)
+    
+    /// A schema type cannot hold nested optionals
+    case invalidNestedOptional(any Any.Type, String)
+    
+    /// The type contains an optional collection, like an `Array<T>?`
+    case multiValueFieldsCannotBeOptional(any Any.Type, String)
+    
+    /// The type contains a collection inside a collection, like an `Array<Set<T>>`
+    case multiValueFieldsCannotBeNested(any Any.Type, String)
+    
+    /// The type contains a collection that holds optionals, like a `Dictionary<String, Int?>`
+    case multiValueFieldsCannotNestOptionals(any Any.Type, String)
+    
+    /// The type contains a dictionary with optional keys, like a `Dictionary<String?, Int>`
+    case dictionaryKeyCannotBeOptional(any Any.Type, String)
+    
+    /// The type contains a dictionary with non-primitive keys, like `Dictionary<Person, String>`
+    case dictionaryKeyMustBePrimitive(any Any.Type, String)
+}
+
+extension SchemaError: Equatable {
+    
     public static func ==(lhs: Self, rhs: Self) -> Bool {
         switch (lhs, rhs) {
             case (.emptySchema, .emptySchema):
@@ -37,37 +78,10 @@ public enum SchemaError: Error, Equatable {
                 return isEqual(lT, rT) && lN == rN
             case (.dictionaryKeyMustBePrimitive(let lT, let lN), .dictionaryKeyMustBePrimitive(let rT, let rN)):
                 return isEqual(lT, rT) && lN == rN
-            
+                
             default:
                 return false
         }
     }
     
-    case emptySchema
-    
-    // One of the types present in the schema is an unsupported type,
-    // like a class or actor
-    case unsupportedType(any Any.Type)
-    
-    // one of the types present in the schema has no fields,
-    // so there's nothing to save
-    case emptyType(any Any.Type)
-    
-    case invalidFieldName(any Any.Type, String)
-    
-    // an Identifiable's id must be a primitive, or a struct made only of (non-optional) primitives and structs like it
-    case invalidIdentifierType(any Any.Type)
-    
-    // an Identifiable's id may not be an optional value
-    case identifierCannotBeOptional(any Any.Type)
-    
-    // A schema type cannot hold nested optionals
-    case invalidNestedOptional(any Any.Type, String)
-    
-    case multiValueFieldsCannotBeOptional(any Any.Type, String)
-    case multiValueFieldsCannotBeNested(any Any.Type, String)
-    case multiValueFieldsCannotNestOptionals(any Any.Type, String)
-    
-    case dictionaryKeyCannotBeOptional(any Any.Type, String)
-    case dictionaryKeyMustBePrimitive(any Any.Type, String)
 }
