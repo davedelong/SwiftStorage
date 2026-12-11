@@ -23,7 +23,8 @@ private func everythingAReaderCanDo(_ reader: borrowing some StoreReader & ~Copy
     func add(_ label: String, _ value: Any) { results.append("\(label)=\(value)") }
 
     add("fetchAll", try reader.fetchAll(ProtocolItem.self).map(\.id))
-    add("fetchAllSorted", try reader.fetchAll(ProtocolItem.self, sort: { $0.name.descending() }, limit: 2, offset: 1).map(\.id))
+    add("fetchAllSorted", try reader.fetchAll(ProtocolItem.self) { $0.name.descending() }.map(\.id))
+    add("fetchSorted", try reader.fetch(ProtocolItem.self, sort: { $0.name.descending() }, limit: 2, offset: 1).map(\.id))
     add("fetchWhere", try reader.fetch(ProtocolItem.self) { $0.id >= 2 }.map(\.id))
     add("fetchSortedWhere", try reader.fetch(ProtocolItem.self, sort: { $0.id.descending() }, limit: 1) { $0.id < 3 }.map(\.id))
     add("fetchBool", try reader.fetch(ProtocolItem.self) { $0.isDone }.map(\.id))
@@ -56,7 +57,7 @@ private func everythingAReaderCanDo(_ reader: borrowing some StoreReader & ~Copy
 }
 
 private let expectedReads = [
-    "fetchAll=[1, 2, 3]", "fetchAllSorted=[2, 1]", "fetchWhere=[2, 3]", "fetchSortedWhere=[2]", "fetchBool=[2]",
+    "fetchAll=[1, 2, 3]", "fetchAllSorted=[3, 2, 1]", "fetchSorted=[2, 1]", "fetchWhere=[2, 3]", "fetchSortedWhere=[2]", "fetchBool=[2]",
     "fetchMatching=[2]", "fetchFetch=[3]", "fetchID=b", "fetchMissingID=nil", "fetchIDs=[3, 1]",
     "first=1", "firstSorted=3", "firstWhere=2", "firstBool=2", "firstMatching=3", "firstFetch=3", "firstNone=nil",
     "countAll=3", "countWhere=2", "countBool=1", "countMatching=2", "countFetch=1",
@@ -78,10 +79,10 @@ private func everythingAWriterCanDo(_ writer: borrowing some StoreWriter & ~Copy
     counts.append(try writer.delete(ProtocolItem.self) { $0.id == 2 })
     counts.append(try writer.delete(ProtocolItem.self) { $0.isDone })
     counts.append(try writer.delete(matching: Filter<ProtocolItem> { $0.id == 3 }))
-    counts.append(try writer.deleteAll(ProtocolNote.self) { $0.text == "none" })
-    counts.append(try writer.deleteAll(ProtocolItem.self) { $0.isDone })
-    counts.append(try writer.deleteAll(matching: Filter<ProtocolItem> { $0.id == 11 }))
-    counts.append(try writer.deleteAll(Query(ProtocolNote.self, limit: 1)))
+    counts.append(try writer.delete(ProtocolNote.self) { $0.text == "none" })
+    counts.append(try writer.delete(ProtocolItem.self) { $0.isDone })
+    counts.append(try writer.delete(matching: Filter<ProtocolItem> { $0.id == 11 }))
+    counts.append(try writer.delete(Query(ProtocolNote.self, limit: 1)))
     return counts
 }
 

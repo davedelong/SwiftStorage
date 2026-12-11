@@ -99,7 +99,7 @@ extension Store.Transaction: StoreWriter {
     }
 
     @discardableResult
-    public func deleteAll<T>(_ query: Query<T>) throws(StoreError) -> Int {
+    public func delete<T>(_ query: Query<T>) throws(StoreError) -> Int {
         try write { try $0.delete(query) }
     }
 

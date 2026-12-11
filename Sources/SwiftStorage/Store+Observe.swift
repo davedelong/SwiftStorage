@@ -16,12 +16,26 @@ extension Store {
     /// let people = store.observeAll(Person.self) { $0.lastName.ascending() }
     /// ```
     ///
-    /// The arguments are the same as `fetchAll`'s. The query belongs to the actor calling this.
+    /// The query belongs to the actor calling this.
     public func observeAll<T>(_ type: T.Type = T.self,
                               @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
-                              limit: Int? = nil,
-                              offset: Int = 0,
                               isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
+        observe(Query(type, sort: sort), isolation: isolation)
+    }
+
+    /// As many of the stored values of `type` as asked for, kept up to date as the store changes.
+    ///
+    /// ```swift
+    /// let people = store.observe(Person.self, sort: { $0.lastName.ascending() }, limit: 50)
+    /// ```
+    ///
+    /// The arguments are the same as `fetch`'s, but what would make `fetch` throw is in the query's `error` instead.
+    /// The query belongs to the actor calling this.
+    public func observe<T>(_ type: T.Type = T.self,
+                           @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
+                           limit: Int?,
+                           offset: Int = 0,
+                           isolation: isolated any Actor = #isolation) -> ObservedQuery<T> {
         observe(Query(type, sort: sort, limit: limit, offset: offset), isolation: isolation)
     }
 

@@ -18,15 +18,29 @@ extension Store {
         try await readOperations { try $0.fetchAll(type) }
     }
     
-    /// The stored values of `type`, sorted, and as many of them as asked for.
+    /// Every stored value of `type`, sorted.
     ///
     /// ```swift
-    /// try await store.fetchAll(Person.self, sort: { $0.lastName.ascending(); $0.age.descending() }, limit: 20, offset: 40)
+    /// try await store.fetchAll(Person.self) { $0.lastName.ascending(); $0.age.descending() }
     /// ```
     ///
     /// Ties are in the same order as `fetchAll(_:)`.
-    nonisolated(nonsending) public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
-                                                    limit: Int? = nil, offset: Int = 0) async throws(StoreError) -> sending Array<T> {
+    nonisolated(nonsending) public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>>) async throws(StoreError) -> sending Array<T> {
+        try await fetch(Query(type, sort: sort))
+    }
+
+    /// As many of the stored values of `type` as asked for.
+    ///
+    /// ```swift
+    /// try await store.fetch(Person.self, sort: { $0.lastName.ascending(); $0.age.descending() }, limit: 20, offset: 40)
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - sort: What to sort by. Ties are in the same order as `fetchAll(_:)`.
+    ///   - limit: The most values to fetch, which must be at least 1; nil for no limit.
+    ///   - offset: How many values to skip first.
+    nonisolated(nonsending) public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
+                                                 limit: Int?, offset: Int = 0) async throws(StoreError) -> sending Array<T> {
         try await fetch(Query(type, sort: sort, limit: limit, offset: offset))
     }
 

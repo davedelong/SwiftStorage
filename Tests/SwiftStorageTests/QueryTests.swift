@@ -63,7 +63,7 @@ struct QueryTests {
         }
         await #expect(processExitsWith: .failure) {
             let store = try Store(storing: Player.self, location: .memory)
-            _ = try await store.fetchAll(Player.self, limit: 0)
+            _ = try await store.fetch(Player.self, limit: 0)
         }
         await #expect(processExitsWith: .failure) { @MainActor in
             let store = try Store(storing: Player.self, location: .memory)
@@ -137,13 +137,13 @@ struct QueryTests {
     @Test
     func deleting() async throws {
         let store = try await store()
-        #expect(try await store.deleteAll(Query(Player.self, sort: { $0.name.descending() }, limit: 1)) == 1)
+        #expect(try await store.delete(Query(Player.self, sort: { $0.name.descending() }, limit: 1)) == 1)
         #expect(try await store.fetchAll(Player.self) == [ann, bob])
-        #expect(try await store.deleteAll(Query(Player.self, offset: 1)) == 1)
+        #expect(try await store.delete(Query(Player.self, offset: 1)) == 1)
         #expect(try await store.fetchAll(Player.self) == [ann])
 
         for number in 1 ... 4 { try await store.save(Entry(number: number)) }
-        #expect(try await store.deleteAll(Query(Entry.self, sort: { $0.number.descending() }, limit: 2)) == 2)
+        #expect(try await store.delete(Query(Entry.self, sort: { $0.number.descending() }, limit: 2)) == 2)
         #expect(try await store.fetchAll(Entry.self).map(\.number) == [1, 2])
     }
 
@@ -153,6 +153,6 @@ struct QueryTests {
         let store = try await store()
         await #expect(throws: StoreError.self) { try await store.fetch(Query(Unstored.self)).count }
         await #expect(throws: StoreError.self) { try await store.count(Query(Unstored.self)) }
-        await #expect(throws: StoreError.self) { try await store.deleteAll(Query(Unstored.self)) }
+        await #expect(throws: StoreError.self) { try await store.delete(Query(Unstored.self)) }
     }
 }

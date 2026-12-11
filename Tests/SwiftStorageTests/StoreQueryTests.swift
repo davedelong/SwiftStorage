@@ -254,7 +254,7 @@ struct StoreQueryTests {
         #expect(try await store.count(of: FixPerson.self) == 4)
     }
 
-    // MARK: - Delete all
+    // MARK: - Deleting values that might not be Identifiable
 
     private func entries() async throws -> Store {
         let store = try Store(schema: try Schema(QueryEntry.self), location: .memory)
@@ -278,19 +278,19 @@ struct StoreQueryTests {
     @Test
     func deletesEveryValueThatMatches() async throws {
         let store = try await entries()
-        #expect(try await store.deleteAll(QueryEntry.self) { $0.text == "b" && $0.note == nil } == 1)
-        #expect(try await store.deleteAll(QueryEntry.self) { $0.place.city == "Rome" } == 1)
-        #expect(try await store.deleteAll(QueryEntry.self) { $0.text == "z" } == 0)
+        #expect(try await store.delete(QueryEntry.self) { $0.text == "b" && $0.note == nil } == 1)
+        #expect(try await store.delete(QueryEntry.self) { $0.place.city == "Rome" } == 1)
+        #expect(try await store.delete(QueryEntry.self) { $0.text == "z" } == 0)
         #expect(try await store.fetchAll(QueryEntry.self) == [QueryEntry(text: "a")])
     }
 
     @Test
-    func deletesAllByPropertyOrWithAFilter() async throws {
+    func deletesByPropertyOrWithAFilter() async throws {
         let store = try await entries()
-        #expect(try await store.deleteAll(QueryEntry.self) { $0.isDone } == 1)
+        #expect(try await store.delete(QueryEntry.self) { $0.isDone } == 1)
         let entry = Projection<QueryEntry, QueryEntry>()
-        #expect(try await store.deleteAll(matching: entry.text == "a") == 1)
-        try await store.deleteAll(QueryEntry.self, matching: entry.text == "b")
+        #expect(try await store.delete(matching: entry.text == "a") == 1)
+        try await store.delete(QueryEntry.self, matching: entry.text == "b")
         #expect(try await store.count(of: QueryEntry.self) == 0)
     }
 
@@ -299,9 +299,9 @@ struct StoreQueryTests {
         let store = try Store(schema: try Schema(QueryEntry.self), location: .memory)
         let full = QueryEntry(text: "a", note: "x", place: FixAddress(city: "Rome"))
         try await store.save(QueryEntry(text: "a"), full, QueryEntry(text: "a"))
-        #expect(try await store.deleteAll(QueryEntry.self) { $0 == QueryEntry(text: "a") } == 2)
+        #expect(try await store.delete(QueryEntry.self) { $0 == QueryEntry(text: "a") } == 2)
         #expect(try await store.fetchAll(QueryEntry.self) == [full])
-        #expect(try await store.deleteAll(QueryEntry.self) { $0 == full } == 1)
+        #expect(try await store.delete(QueryEntry.self) { $0 == full } == 1)
         #expect(try await store.count(of: QueryEntry.self) == 0)
     }
 
@@ -310,7 +310,7 @@ struct StoreQueryTests {
         let store = try Store(schema: try Schema(QueryLog.self), location: .memory)
         let (a, b, c) = (QueryEntry(text: "a"), QueryEntry(text: "b"), QueryEntry(text: "c"))
         try await store.save(QueryLog(id: 1, pinned: b, entries: [a, b, c], byName: ["x": a, "y": b]), QueryLog(id: 2, pinned: a))
-        #expect(try await store.deleteAll(QueryEntry.self) { $0.text == "b" } == 3)
+        #expect(try await store.delete(QueryEntry.self) { $0.text == "b" } == 3)
         #expect(try await store.fetchAll(QueryLog.self) == [QueryLog(id: 1, entries: [a, c], byName: ["x": a]), QueryLog(id: 2, pinned: a)])
         #expect(try await store.deleteAll(QueryEntry.self) == 4)
         #expect(try await store.fetchAll(QueryLog.self) == [QueryLog(id: 1), QueryLog(id: 2)])
@@ -329,7 +329,7 @@ struct StoreQueryTests {
 
         // one that's stored on its own can be
         try await store.save(FixAddress(city: "Bern"))
-        #expect(try await store.deleteAll(FixAddress.self) { $0.referrers(\QueryOwner.address).isEmpty } == 1)
+        #expect(try await store.delete(FixAddress.self) { $0.referrers(\QueryOwner.address).isEmpty } == 1)
         #expect(try await store.count(of: FixAddress.self) == 2)
     }
 
@@ -337,7 +337,7 @@ struct StoreQueryTests {
     func identifiableValuesCanBeDeletedToo() async throws {
         let store = try await owners()
         #expect(try await store.deleteAll(QueryOwner.self) == 2)
-        #expect(try await store.deleteAll(QueryCar.self) { $0.wheels == 4 } == 4)
+        #expect(try await store.delete(QueryCar.self) { $0.wheels == 4 } == 4)
         #expect(try await store.fetchAll(QueryCar.self).map(\.id) == ["bike"])
     }
 
@@ -351,7 +351,7 @@ struct StoreQueryTests {
         await expectNotInSchema { () throws(StoreError) in _ = try await store.first(QueryCar.self) }
         await expectNotInSchema { () throws(StoreError) in _ = try await store.delete(QueryCar.self) { $0.wheels == 4 } }
         await expectNotInSchema { () throws(StoreError) in _ = try await store.deleteAll(QueryEntry.self) }
-        await expectNotInSchema { () throws(StoreError) in _ = try await store.deleteAll(QueryEntry.self) { $0.isDone } }
+        await expectNotInSchema { () throws(StoreError) in _ = try await store.delete(QueryEntry.self) { $0.isDone } }
         await expectNotInSchema { () throws(StoreError) in _ = try await store.deleteAll(Int.self) }
     }
 
@@ -363,15 +363,14 @@ struct StoreQueryTests {
             let count = try await store.count(of: FixPerson.self) { $0.name == name }
             let exists = try await store.exists(FixPerson.self) { $0.name == name }
             let deleted = try await store.delete(FixPerson.self) { $0.name == name }
-            let deletedAll = try await store.deleteAll(FixPerson.self) { $0.name == name }
-            return [first?.id ?? 0, count, exists ? 1 : 0, deleted, deletedAll]
+            return [first?.id ?? 0, count, exists ? 1 : 0, deleted]
         }
     }
 
     @MainActor
     @Test
     func closuresCanUseMainActorState() async throws {
-        #expect(try await Model().count(try await Fix.store()) == [1, 1, 1, 1, 0])
+        #expect(try await Model().count(try await Fix.store()) == [1, 1, 1, 1])
     }
 
     @MainActor

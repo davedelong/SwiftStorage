@@ -52,13 +52,22 @@ public protocol StoreReader: ~Copyable {
 
 extension StoreReader where Self: ~Copyable {
 
-    /// Every stored value of `type`, or as many as asked for, as `Store.fetchAll(_:sort:limit:offset:)` fetches them.
+    /// Every stored value of `type`, as `Store.fetchAll(_:sort:)` fetches them.
     ///
     /// ```swift
-    /// try reader.fetchAll(Person.self, sort: { $0.lastName.ascending() }, limit: 20)
+    /// try reader.fetchAll(Person.self) { $0.lastName.ascending() }
     /// ```
-    public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
-                            limit: Int? = nil, offset: Int = 0) throws(StoreError) -> sending Array<T> {
+    public func fetchAll<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] }) throws(StoreError) -> sending Array<T> {
+        try fetch(Query(type, sort: sort))
+    }
+
+    /// As many of the stored values of `type` as asked for, as `Store.fetch(_:sort:limit:offset:)` fetches them.
+    ///
+    /// ```swift
+    /// try reader.fetch(Person.self, sort: { $0.lastName.ascending() }, limit: 20)
+    /// ```
+    public func fetch<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
+                         limit: Int?, offset: Int = 0) throws(StoreError) -> sending Array<T> {
         try fetch(Query(type, sort: sort, limit: limit, offset: offset))
     }
 

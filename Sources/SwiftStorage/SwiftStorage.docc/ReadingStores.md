@@ -37,7 +37,7 @@ The tables' relationships to each other are indexed automatically.
 
 ```swift
 let newest = try await store.fetch(Book.self, sort: { $0.published.descending() }, limit: 10) { $0.isAvailable }
-let page = try await store.fetchAll(Book.self, sort: { $0.author.name.ascending(); $0.title.ascending() }, limit: 20, offset: 40)
+let page = try await store.fetch(Book.self, sort: { $0.author.name.ascending(); $0.title.ascending() }, limit: 20, offset: 40)
 let first = try await store.first(Book.self, sort: { $0.title.ascending() })
 let ebooks = try await store.count(of: Book.self) { $0.format == .ebook }
 let anyUntagged = try await store.exists(Book.self) { $0.tags.isEmpty }

@@ -24,10 +24,10 @@ public protocol StoreWriter: StoreReader, ~Copyable {
     ///
     /// ```swift
     /// let oldest = Query(LogEntry.self, sort: { $0.date.ascending() }, limit: 100)
-    /// try transaction.deleteAll(oldest)
+    /// try transaction.delete(oldest)
     /// ```
     @discardableResult
-    func deleteAll<T>(_ query: Query<T>) throws(StoreError) -> Int
+    func delete<T>(_ query: Query<T>) throws(StoreError) -> Int
 
     /// Changes each of the values that `query` asks for, as `Store.update(_:where:_:)` does. Returns how many there were.
     ///
@@ -87,46 +87,28 @@ extension StoreWriter where Self: ~Copyable {
 
 extension StoreWriter where Self: ~Copyable {
 
-    /// Deletes every stored value of `type` that `filter` matches, as `delete(_:_:)` would each one. Returns how many there were.
+    /// Deletes every stored value of `type` that `filter` matches, whether or not it's `Identifiable`. Returns how many there were.
     ///
     /// ```swift
     /// try transaction.delete(Session.self) { $0.expires < .now }
     /// ```
     @discardableResult
-    public func delete<T: Identifiable>(_ type: T.Type, where filter: (Projection<T, T>) -> Filter<T>) throws(StoreError) -> Int {
-        try deleteAll(Query(type, where: filter))
+    public func delete<T>(_ type: T.Type, where filter: (Projection<T, T>) -> Filter<T>) throws(StoreError) -> Int {
+        try delete(Query(type, where: filter))
     }
     @discardableResult
-    public func delete<T: Identifiable>(_ type: T.Type, where filter: (Projection<T, T>) -> Projection<T, Bool>) throws(StoreError) -> Int {
-        try deleteAll(Query(type, where: filter))
+    public func delete<T>(_ type: T.Type, where filter: (Projection<T, T>) -> Projection<T, Bool>) throws(StoreError) -> Int {
+        try delete(Query(type, where: filter))
     }
     @discardableResult
-    public func delete<T: Identifiable>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> Int {
-        try deleteAll(Query(type, matching: filter))
+    public func delete<T>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> Int {
+        try delete(Query(type, matching: filter))
     }
 
     /// Deletes every stored value of `type`, whether or not it's `Identifiable`. Returns how many there were.
     @discardableResult
     public func deleteAll<T>(_ type: T.Type) throws(StoreError) -> Int {
-        try deleteAll(Query(type))
-    }
-
-    /// Deletes every stored value of `type` that `filter` matches, whether or not it's `Identifiable`. Returns how many there were.
-    ///
-    /// ```swift
-    /// try transaction.deleteAll(LogEntry.self) { $0.date < cutoff }
-    /// ```
-    @discardableResult
-    public func deleteAll<T>(_ type: T.Type, where filter: (Projection<T, T>) -> Filter<T>) throws(StoreError) -> Int {
-        try deleteAll(Query(type, where: filter))
-    }
-    @discardableResult
-    public func deleteAll<T>(_ type: T.Type, where filter: (Projection<T, T>) -> Projection<T, Bool>) throws(StoreError) -> Int {
-        try deleteAll(Query(type, where: filter))
-    }
-    @discardableResult
-    public func deleteAll<T>(_ type: T.Type = T.self, matching filter: Filter<T>) throws(StoreError) -> Int {
-        try deleteAll(Query(type, matching: filter))
+        try delete(Query(type))
     }
 
 }

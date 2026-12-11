@@ -84,7 +84,7 @@ extension Store {
     /// }
     /// ```
     ///
-    /// The arguments are the same as `fetchAll`'s, but what would make `fetchAll` throw is thrown when it's iterated over.
+    /// The arguments are the same as `fetch`'s, but what would make `fetch` throw is thrown when it's iterated over.
     public nonisolated func values<T>(_ type: T.Type = T.self, @SortBuilder<T> sort: (Projection<T, T>) -> Array<Sort<T>> = { _ in [] },
                                       limit: Int? = nil, offset: Int = 0) -> AsyncValues<T> {
         values(Query(type, sort: sort, limit: limit, offset: offset))

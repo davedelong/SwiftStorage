@@ -160,7 +160,7 @@ struct LiveBatchTests {
         #expect(old[0].name == "old 0")
 
         try await save(people(6, name: "new"), in: store)
-        try await store.deleteAll(LivePerson.self) { $0.id >= 6 }
+        try await store.delete(LivePerson.self) { $0.id >= 6 }
         try await store.settle()
         #expect(query.values.map(\.name) == (0 ..< 6).map { "new \($0)" })
         #expect(old.loadedBatches == [0])
@@ -417,7 +417,7 @@ struct LiveBatchTests {
     func loadingDuringSaves() async throws {
         let store = try await store(people: 40, delay: .milliseconds(5))
         _ = try await store.rows("PRAGMA wal_autocheckpoint = 4")
-        let queries = [store.observeAll(LivePerson.self), store.observeAll(LivePerson.self, limit: 30), store.observe(LivePerson.self) { $0.id > 3 }]
+        let queries = [store.observeAll(LivePerson.self), store.observe(LivePerson.self, limit: 30), store.observe(LivePerson.self) { $0.id > 3 }]
         try await store.settle(3)
 
         let everyone = (1 ... 60).map { people(40, number: $0) }

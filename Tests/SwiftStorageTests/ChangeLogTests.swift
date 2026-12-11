@@ -258,7 +258,7 @@ struct ChangeLogTests {
         let store = try store()
         try await store.save(ChangeOther(id: 1), ChangeOther(id: 2))
         let one = Filter<ChangeOther> { $0.id == 1 }
-        #expect(try await store.changes { try $0.deleteAll(matching: one) } == (["Q_ChangeOther"], 1))
+        #expect(try await store.changes { try $0.delete(matching: one) } == (["Q_ChangeOther"], 1))
         #expect(try await store.changes { try $0.deleteAll(ChangeOther.self) } == (["Q_ChangeOther"], 1))
     }
 

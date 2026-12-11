@@ -110,7 +110,7 @@ struct LiveQueryTests {
     @Test
     func argumentsAreTheSameAsFetching() async throws {
         let store = try await store()
-        let all = store.observeAll(LivePerson.self, sort: { $0.name.descending() }, limit: 1, offset: 1)
+        let all = store.observe(LivePerson.self, sort: { $0.name.descending() }, limit: 1, offset: 1)
         let trailing: ObservedQuery<LivePerson> = store.observeAll { $0.name.descending() }
         let filtered = store.observe(LivePerson.self, sort: { $0.name.descending() }, limit: 1) { $0.name < "C" }
         let bool = store.observe(LivePerson.self) { $0.isActive }
@@ -235,7 +235,7 @@ struct LiveQueryTests {
     @Test
     func manyQueries() async throws {
         let store = try await store()
-        let queries = (1 ... 20).map { limit in store.observeAll(LivePerson.self, limit: limit) }
+        let queries = (1 ... 20).map { limit in store.observe(LivePerson.self, limit: limit) }
         try await store.settle(20)
         for id in 4 ... 25 { try await store.save(LivePerson(id: id, name: "\(id)")) }
         try await store.settle(20)
@@ -387,7 +387,7 @@ struct LiveQueryTests {
     @Test
     func changesOutsideTheLimit() async throws {
         let store = try await store()
-        let people = store.observeAll(LivePerson.self, limit: 2)
+        let people = store.observe(LivePerson.self, limit: 2)
         try await store.settle()
         #expect(try await isReplaced(people, in: store) { try await store.delete(cat) } == false)
         #expect(try await isReplaced(people, in: store) { try await store.save(LivePerson(id: 9, name: "Zed")) } == false)
@@ -539,7 +539,7 @@ struct LiveQueryTests {
     @Test
     func changingTheLimitAndOffset() async throws {
         let store = try await store()
-        let people = store.observeAll(LivePerson.self, limit: 1)
+        let people = store.observe(LivePerson.self, limit: 1)
         try await store.settle()
         #expect(people.values.map(\.id) == [1])
         people.limit = 2
@@ -555,7 +555,7 @@ struct LiveQueryTests {
     @Test
     func changingToTheSameLimitAndOffset() async throws {
         let store = try await store()
-        let people = store.observeAll(LivePerson.self, limit: 2, offset: 1)
+        let people = store.observe(LivePerson.self, limit: 2, offset: 1)
         try await store.settle()
         let values = people.values
         people.limit = 2

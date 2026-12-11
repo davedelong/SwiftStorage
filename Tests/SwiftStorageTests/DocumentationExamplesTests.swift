@@ -227,13 +227,13 @@ enum DocsExamples {
         func sorting() async throws {
             try await saveAll()
             let newest = try await store.fetch(Book.self, sort: { $0.published.descending() }, limit: 10) { $0.isAvailable }
-            let page = try await store.fetchAll(Book.self, sort: { $0.author.name.ascending(); $0.title.ascending() }, limit: 20, offset: 40)
+            let page = try await store.fetch(Book.self, sort: { $0.author.name.ascending(); $0.title.ascending() }, limit: 20, offset: 40)
             let first = try await store.first(Book.self, sort: { $0.title.ascending() })
             let ebooks = try await store.count(of: Book.self) { $0.format == .ebook }
             let anyUntagged = try await store.exists(Book.self) { $0.tags.isEmpty }
             #expect(newest.map(\.id) == [1, 2])
             #expect(page.isEmpty)
-            #expect(try await store.fetchAll(Book.self, sort: { $0.author.name.ascending(); $0.title.ascending() }, limit: 2, offset: 1).map(\.id) == [1, 3])
+            #expect(try await store.fetch(Book.self, sort: { $0.author.name.ascending(); $0.title.ascending() }, limit: 2, offset: 1).map(\.id) == [1, 3])
             #expect(first?.id == 3)
             #expect(ebooks == 1)
             #expect(anyUntagged)

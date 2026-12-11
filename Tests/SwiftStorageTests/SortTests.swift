@@ -132,19 +132,19 @@ struct SortTests {
     @Test
     func limits() async throws {
         let store = try await Fix.store()
-        #expect(try await store.fetchAll(FixPerson.self, limit: 2).map(\.id) == [1, 2])
-        #expect(try await store.fetchAll(FixPerson.self, limit: 1).map(\.id) == [1])
-        #expect(try await store.fetchAll(FixPerson.self, limit: 100).count == 4)
-        #expect(try await store.fetchAll(FixPerson.self, limit: .max).count == 4)
+        #expect(try await store.fetch(FixPerson.self, limit: 2).map(\.id) == [1, 2])
+        #expect(try await store.fetch(FixPerson.self, limit: 1).map(\.id) == [1])
+        #expect(try await store.fetch(FixPerson.self, limit: 100).count == 4)
+        #expect(try await store.fetch(FixPerson.self, limit: .max).count == 4)
     }
 
     @Test
     func offsets() async throws {
         let store = try await Fix.store()
-        #expect(try await store.fetchAll(FixPerson.self, offset: 1).map(\.id) == [2, 3, 4])
-        #expect(try await store.fetchAll(FixPerson.self, offset: 4).isEmpty)
-        #expect(try await store.fetchAll(FixPerson.self, limit: 2, offset: 1).map(\.id) == [2, 3])
-        #expect(try await store.fetchAll(FixPerson.self, limit: 2, offset: 3).map(\.id) == [4])
+        #expect(try await store.fetch(FixPerson.self, limit: nil, offset: 1).map(\.id) == [2, 3, 4])
+        #expect(try await store.fetch(FixPerson.self, limit: nil, offset: 4).isEmpty)
+        #expect(try await store.fetch(FixPerson.self, limit: 2, offset: 1).map(\.id) == [2, 3])
+        #expect(try await store.fetch(FixPerson.self, limit: 2, offset: 3).map(\.id) == [4])
     }
 
     @Test
@@ -152,7 +152,7 @@ struct SortTests {
         let store = try await Fix.store()
         var pages = Array<Int>()
         for offset in 0 ..< 4 {
-            pages += try await store.fetchAll(FixPerson.self, sort: { $0.isActive.ascending() }, limit: 1, offset: offset).map(\.id)
+            pages += try await store.fetch(FixPerson.self, sort: { $0.isActive.ascending() }, limit: 1, offset: offset).map(\.id)
         }
         #expect(pages == [2, 4, 1, 3])
     }
@@ -168,7 +168,7 @@ struct SortTests {
 
     @Test
     func wholeValuesAreFetched() async throws {
-        #expect(try await Fix.store().fetchAll(FixPerson.self, sort: { $0.age.descending() }, limit: 2) == [Fix.josé, Fix.ann])
+        #expect(try await Fix.store().fetch(FixPerson.self, sort: { $0.age.descending() }, limit: 2) == [Fix.josé, Fix.ann])
     }
 
     @Test
@@ -181,7 +181,7 @@ struct SortTests {
     func typesMustBeStored() async throws {
         let store = try await Fix.store()
         do {
-            _ = try await store.fetchAll(StoredTeam.self, limit: 1)
+            _ = try await store.fetch(StoredTeam.self, limit: 1)
             Issue.record("expected an error")
         } catch {
             guard case .typeNotPartOfSchema = error else { Issue.record(error); return }
@@ -198,7 +198,7 @@ struct SortTests {
         func load(_ store: Store) async throws {
             people = try await store.fetch(FixPerson.self, sort: { $0.age.ascending() }) { $0.age >= minimumAge }
             people += try await store.fetch(FixPerson.self) { $0.isActive }
-            people += try await store.fetchAll(FixPerson.self, sort: { $0.age.ascending() }, limit: 1)
+            people += try await store.fetch(FixPerson.self, sort: { $0.age.ascending() }, limit: 1)
         }
     }
 
