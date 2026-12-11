@@ -8,7 +8,6 @@
 import Foundation
 import SQLiteSyntax
 import SQLite3
-import Synchronization
 
 public actor Store {
 
@@ -64,7 +63,8 @@ public actor Store {
         /// How long a live query's old results can keep loading values as they're needed, before loading the rest of them.
         var oldResultsDelay = Duration.seconds(1)
     }
-    nonisolated internal let liveOptions = Mutex(LiveOptions())
+    // constant so that live queries can use it without waiting for the actor, which could be busy with a transaction
+    nonisolated internal let liveOptions: LiveOptions
     /// The tables that statements the store has run read.
     nonisolated internal let tablesReadCache = TablesReadCache()
     
@@ -111,8 +111,10 @@ public actor Store {
     ///
     /// `migrator` decides what happens to a file with a table that can't be migrated to the schema.
     /// An in-memory location always starts out empty.
-    internal init(schema: Schema, location: Location = .default, migrator: some StoreMigrator = DefaultMigrator()) throws(StoreError) {
+    internal init(schema: Schema, location: Location = .default, migrator: some StoreMigrator = DefaultMigrator(),
+                  liveOptions: LiveOptions = LiveOptions()) throws(StoreError) {
         self.schema = schema
+        self.liveOptions = liveOptions
         self.location = location
 
         do {

@@ -15,8 +15,9 @@ struct LiveCrowd: Identifiable {
 }
 
 extension Store {
-    fileprivate func configure(batchSize: Int, delay: Duration) {
-        liveOptions.withLock { $0 = LiveOptions(batchSize: batchSize, oldResultsDelay: delay) }
+    fileprivate init(batchSize: Int, delay: Duration, location: Location) throws {
+        try self.init(schema: Schema(types: [LiveBook.self, LiveOther.self, LiveCrowd.self]), location: location,
+                      liveOptions: LiveOptions(batchSize: batchSize, oldResultsDelay: delay))
     }
 
     fileprivate var pinCount: Int { snapshots.reader?.pinCount ?? 0 }
@@ -53,8 +54,7 @@ struct LiveBatchTests {
 
     /// Loads 5 people at a time, and by default doesn't load the rest of old results.
     private func store(people count: Int = 12, delay: Duration = .seconds(1000), location: Store.Location? = nil) async throws -> Store {
-        let store = try Store(storing: LiveBook.self, LiveOther.self, LiveCrowd.self, location: location ?? .file(file))
-        await store.configure(batchSize: 5, delay: delay)
+        let store = try Store(batchSize: 5, delay: delay, location: location ?? .file(file))
         try await save(people(count), in: store)
         return store
     }
@@ -136,11 +136,10 @@ struct LiveBatchTests {
         }
         var reopened: Store?
         try await until {
-            reopened = try? Store(storing: LiveBook.self, LiveOther.self, LiveCrowd.self, location: .file(file))
+            reopened = try? Store(batchSize: 5, delay: .seconds(1000), location: .file(file))
             return reopened != nil
         }
         let store = try #require(reopened)
-        await store.configure(batchSize: 5, delay: .seconds(1000))
 
         let people = store.observeAll(LivePerson.self)
         try await store.settle()

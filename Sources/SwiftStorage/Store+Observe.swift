@@ -160,7 +160,7 @@ extension Store {
 
     /// `nil` if it needs a snapshot and can't get one.
     private nonisolated func rows(of query: PreparedLiveQuery, since version: Int, usingSnapshot: Bool) async throws(StoreError) -> LiveRows? {
-        let (batchSize, delay) = liveOptions.withLock { ($0.batchSize, $0.oldResultsDelay) }
+        let (batchSize, delay) = (liveOptions.batchSize, liveOptions.oldResultsDelay)
         let snapshots = snapshots
         return try await readOperations { operations in
             let (schema, executor) = (operations.schema, operations.executor)
