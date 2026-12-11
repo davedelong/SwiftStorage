@@ -2,6 +2,14 @@
 
 Following simple principles can make your stores more efficient
 
+## Use "Plain Old Swift Values"
+
+SwiftStorage works by directly examining type metadata. It has very little information about protocol conformance or requirements. When it returns values back to you via fetching, it does so by manually allocating memory, populating the stored fields with values, and return the value back to you.
+
+This means that SwiftStorage completely bypasses any custom initializer or validation logic you might have defined on your stored types. When defining types, avoid custom initializers or other logic, and instead prefer "plain old Swift values" that simply group related information together.
+
+Methods and computed properties on a type are also ignored. The one exception to this is that SwiftStorage will allow a _computed_ `id` field for `Identifiable`-conforming types.
+
 ## Prefer Shallow Hierarchies
 
 SwiftStorage fetches full and complete structs. Deep or recursive hierarchies can cause unnecessary fetches. For example, consider a recursive structure like this:
@@ -53,10 +61,10 @@ When the `Tagged` trait is enabled, SwiftStorage will automatically recognize th
 SwiftStorage provides APIs to execute multiple queries as part of a single transaction. When combined with a shallow hierarchy, this can be a powerful way to efficiently extract the exact values you need from the underlying database.
 
 ```swift
-struct Book: Identifiable {
-    
-    let id: UUID
-    let title: String
-    let 
+let allAuthors = Query(Author.self)
+let availableBooks = Query(Book.self) { $0.isAvailable }
+
+let shelf = try await store.fetch(allAuthors, availableBooks) { authors, books in
+    Shelf(authors: authors, books: books)
 }
 ```

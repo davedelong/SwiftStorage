@@ -16,7 +16,7 @@ import SQLiteSyntax
 /// Like the connection it's part of, it's not thread-safe.
 internal final class SharedChanges {
 
-    static let tableName = "SwiftStorage_changes"
+    static let tableName = "QSS_changes"
     private static var table: Name<Table> { Name(tableName) }
 
     private struct Found {

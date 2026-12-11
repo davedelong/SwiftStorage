@@ -137,7 +137,7 @@ struct OpenFilesTests {
     @Test
     func failingToShareChanges() async throws {
         // not the columns it needs
-        try Connection(location: .file(file)).execute("CREATE TABLE SwiftStorage_changes (other)")
+        try Connection(location: .file(file)).execute("CREATE TABLE QSS_changes (other)")
         #expect(throws: StoreError.self) { try Store(storing: OpenThing.self, location: .file(file)) }
         try await expectDeletable()
     }

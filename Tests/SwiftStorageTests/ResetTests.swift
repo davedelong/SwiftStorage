@@ -73,7 +73,7 @@ struct ResetTests {
         try seed(incompatible)
         #expect(throws: StoreError.self) { try Store(storing: ResetThing.self, location: .file(file)) }
         // `tables()` leaves this one out
-        let query = "SELECT name FROM sqlite_schema WHERE name = 'SwiftStorage_changes'"
+        let query = "SELECT name FROM sqlite_schema WHERE name = 'QSS_changes'"
         #expect(try Connection(location: .file(file)).query(query).isEmpty)
     }
 
@@ -163,7 +163,7 @@ struct ResetTests {
         #expect(try tables().contains("Unrelated") == false)
         // its changes are recorded in the new file, not the one that was deleted
         try await store.save(ResetThing(id: 1))
-        #expect(try await store.rows("SELECT name FROM SwiftStorage_changes").isEmpty == false)
+        #expect(try await store.rows("SELECT name FROM QSS_changes").isEmpty == false)
     }
 
     /// Migrates only the way `DefaultMigrator` does, without any way to reset.

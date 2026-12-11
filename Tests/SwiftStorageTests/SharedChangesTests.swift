@@ -145,7 +145,7 @@ struct SharedChangesTests {
     func rolledBackChangesAreNotRecorded() async throws {
         let store = try await store()
         let other = try await OtherProcess(file, like: store)
-        let rows = try await store.rows("SELECT * FROM SwiftStorage_changes")
+        let rows = try await store.rows("SELECT * FROM QSS_changes")
         let before = await store.version
 
         struct Failure: Error { }
@@ -155,7 +155,7 @@ struct SharedChangesTests {
                 throw Failure()
             }
         }
-        #expect(try await store.rows("SELECT * FROM SwiftStorage_changes") == rows)
+        #expect(try await store.rows("SELECT * FROM QSS_changes") == rows)
 
         // it didn't lose track of anything either
         try other.save(SharedPerson(id: 2), posting: false)
@@ -272,7 +272,7 @@ struct SharedChangesTests {
     func changesAreRecorded() async throws {
         let store = try await store()
         func recorded() async throws -> Array<Array<SQLiteValue>> {
-            try await store.rows("SELECT name, version FROM SwiftStorage_changes ORDER BY name")
+            try await store.rows("SELECT name, version FROM QSS_changes ORDER BY name")
         }
         #expect(try await recorded() == [[.text("Q_SharedPerson"), .integer(1)]])
         try await store.save(SharedNote(id: 1), SharedPerson(id: 1, name: "new"))
@@ -310,7 +310,7 @@ struct SharedChangesTests {
     @Test
     func openingThrowsIfChangesCannotBeShared() async throws {
         // not the columns it needs
-        try Connection(location: .file(file)).execute("CREATE TABLE SwiftStorage_changes (other)")
+        try Connection(location: .file(file)).execute("CREATE TABLE QSS_changes (other)")
         #expect(throws: StoreError.self) { try Store(storing: SharedNote.self, location: .file(file)) }
 
         // and it doesn't still have the file open
@@ -324,6 +324,6 @@ struct SharedChangesTests {
         try await store.save(SharedNote(id: 1))
         await store.findOtherChanges()
         #expect(store.notifier.isShared == false)
-        #expect(try await store.rows("SELECT * FROM sqlite_schema WHERE name = 'SwiftStorage_changes'").isEmpty)
+        #expect(try await store.rows("SELECT * FROM sqlite_schema WHERE name = 'QSS_changes'").isEmpty)
     }
 }

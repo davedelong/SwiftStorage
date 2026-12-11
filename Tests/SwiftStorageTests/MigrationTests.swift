@@ -490,7 +490,7 @@ struct MigrationTests {
     @Test
     func recordedChangesAreKept() async throws {
         try await save(V1.Person.self, people[0])
-        let query = "SELECT * FROM SwiftStorage_changes"
+        let query = "SELECT * FROM QSS_changes"
         let before = try Connection(location: .file(file), readOnly: true).query(query)
         let store = try open(Optionals.Person.self)
         #expect(before.isEmpty == false)

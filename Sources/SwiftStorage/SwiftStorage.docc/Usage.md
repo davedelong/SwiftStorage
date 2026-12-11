@@ -131,9 +131,9 @@ let temporary = try Store(storing: Book.self, location: .memory)
 
 ## Several Stores
 
-Several stores can have the same database file open, whether they're in one process or in several, such as an app and its extensions. When one of them changes something, observed queries in the others are updated. Each has its own connections, so while one is writing, the others wait for it. If they ask for different `FileProtection`, the file has whichever the last one to open it asked for.
+Several stores can have the same database file open, whether they're in one process or in several, such as an app and its extensions. When one of them changes something, observed queries in the others are updated. Each has its own connections, so while one is writing, the others wait for it. If they ask for a different `FileProtectionType`, the file has whichever the last one to open it asked for.
 
-This needs a table named `SwiftStorage_changes`, where each store notes what it has changed. A change made in some other way, like with the `sqlite3` tool, is found the next time a store in that process saves something or is told of a change.
+This needs a table named `QSS_changes`, where each store notes what it has changed. A change made in some other way, like with the `sqlite3` tool, is found the next time a store in that process saves something or is told of a change.
 
 ## Destroying a Store
 
@@ -147,19 +147,6 @@ try await Store.destroy(at: .file(url))
 Using a store after it's destroyed throws `StoreError.destroyed`, and its observed queries stop updating, keeping the values they had. Opening a new store at the same location starts out empty. `Store.destroy(at:)` deletes a database without opening it. Either way, every store in this process that has the database open is destroyed along with it, and it's fine if there's nothing to delete.
 
 Only destroy a database that no other process is using. They can't be stopped, and what happens to them when its files are deleted depends on the system.
-
-## Tracing and Profiling
-
-To see the SQL a store runs, or how long it takes:
-
-```swift
-let tracer = store.trace { sql in print(sql) }
-let profiler = store.profile { sql, duration in print(duration, sql) }
-store.unregister(tracer)
-store.unregister(profiler)
-```
-
-A tracer is called as each statement starts, and a profiler once it's finished. The SQL has its parameters left as `?`. Reads can run at the same time, so they can be called on several threads at once, and they mustn't use the store.
 
 ## Topics
 
