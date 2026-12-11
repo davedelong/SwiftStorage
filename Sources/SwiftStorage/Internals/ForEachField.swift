@@ -51,7 +51,7 @@ func storedFields(of type: Any.Type) throws -> [Field] {
 }
 
 internal struct EachFieldOptions: OptionSet {
-    static let ignoreUnknown = Self(rawValue: 1 << 1)
+    fileprivate static let ignoreUnknown = Self(rawValue: 1 << 1)
     
     let rawValue: UInt32
     

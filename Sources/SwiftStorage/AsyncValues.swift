@@ -23,8 +23,8 @@ public struct AsyncValues<T>: AsyncSequence, Sendable {
     public typealias Element = T
     public typealias Failure = StoreError
 
-    internal let store: Store
-    internal let query: Query<T>
+    fileprivate let store: Store
+    fileprivate let query: Query<T>
     /// How many are fetched at once.
     internal var pageSize = 100
 

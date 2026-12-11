@@ -13,7 +13,7 @@ import SQLiteSyntax
 /// delete the non-Identifiable values they held, and join rows elsewhere that point at it are removed or nulled.
 internal struct ValueDeleter {
 
-    let schema: Schema
+    private let schema: Schema
 
     /// Ids to delete, by table, in the order the tables were first reached.
     private var ids = Array<(table: StoredTable, ids: Array<SQLiteValue>)>()

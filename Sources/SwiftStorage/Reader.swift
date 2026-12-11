@@ -85,7 +85,7 @@ extension Store {
     /// the same moment.
     public struct Reader: ~Copyable {
 
-        internal let operations: StoreOperations
+        private let operations: StoreOperations
         /// Collects the tables that what it fetches depends on, when they're wanted.
         private let recorder: TableRecorder?
 

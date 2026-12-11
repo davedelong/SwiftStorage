@@ -120,7 +120,7 @@ internal struct FetchedRows<T>: Sendable {
 /// What several queries found, without its type, which packs of types make too much for the compiler to follow through an observation.
 // Unchecked because the values are freshly built, and only used by the actor they're given to.
 internal struct BuiltValues: @unchecked Sendable {
-    let values: Any
+    fileprivate let values: Any
 }
 
 /// Holds a tuple of a pack's types, which can't be cast to and from `Any` directly without crashing the compiler.

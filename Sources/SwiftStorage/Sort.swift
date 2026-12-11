@@ -17,11 +17,11 @@ public struct Sort<T>: Sendable {
         case first, last
     }
 
-    internal var operand: FilterOperand
-    internal var isAscending: Bool
-    internal var nils: Nils?
+    internal let operand: FilterOperand
+    internal let isAscending: Bool
+    internal let nils: Nils?
     /// What the closure that built the sort calls the value being sorted.
-    internal var root: FilterRoot? = nil
+    internal private(set) var root: FilterRoot? = nil
 
     /// The sorts `build` returns for a value of `T`.
     internal static func sorts(_ build: (Projection<T, T>) -> Array<Sort<T>>) -> Array<Sort<T>> {

@@ -9,9 +9,9 @@ import Foundation
 
 internal struct Schema: Sendable {
     
-    internal let types: Array<TypeDescriptor>
+    private let types: Array<TypeDescriptor>
     
-    internal var storedTables: Array<StoredTable>
+    internal private(set) var storedTables: Array<StoredTable>
     
     private var directTables: Dictionary<ObjectIdentifier, StoredTable>
     

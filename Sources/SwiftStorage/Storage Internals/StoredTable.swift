@@ -57,13 +57,13 @@ internal struct StoredTable: Identifiable {
     }
     
     var id: Kind { kind }
-    var kind: Kind
+    let kind: Kind
     var directTypeDescriptor: TypeDescriptor? {
         if case .direct(let typeDescriptor) = id { return typeDescriptor }
         return nil
     }
-    var columns: Array<Column>
-    var primaryKey: Array<Name<SQLiteSyntax.Column>>
+    let columns: Array<Column>
+    let primaryKey: Array<Name<SQLiteSyntax.Column>>
     
     /// The columns that the column named `name` is in the database.
     func sqlNames(_ name: Name<SQLiteSyntax.Column>) -> Array<Name<SQLiteSyntax.Column>> {
@@ -81,13 +81,13 @@ internal struct StoredTable: Identifiable {
         }
     }
     
-    var create: CreateTableStatement = CreateTableStatement(name: "")
+    private(set) var create: CreateTableStatement = CreateTableStatement(name: "")
     
     /// Deletes the non-Identifiable value a join row pointed at, once nothing points at it.
-    var cleanup: CreateTriggerStatement?
+    private(set) var cleanup: CreateTriggerStatement?
     
     /// Finds the join rows that point at a value, for deleting it and for inverse relationships; the primary key starts with the owner.
-    var index: CreateIndexStatement?
+    private(set) var index: CreateIndexStatement?
     
     mutating func resolveStatements(using schema: Schema) {
         resolveCreate(using: schema)

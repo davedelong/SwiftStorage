@@ -10,9 +10,9 @@ import SQLiteSyntax
 /// What a live observation found when it ran.
 internal struct LiveStep<Update> {
     /// The new results, or nil if they're the same as the last ones.
-    var update: Result<Update?, StoreError>
+    let update: Result<Update?, StoreError>
     /// When to run again: after a commit since `version` that changes any of `tables`. Nil if nothing would change the results.
-    var next: (tables: Set<Name<Table>>, version: Int)?
+    let next: (tables: Set<Name<Table>>, version: Int)?
 }
 
 /// Keeps an observable object up to date as the store changes, by running something again after each change that could affect it.

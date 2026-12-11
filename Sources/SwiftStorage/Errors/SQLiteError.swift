@@ -17,7 +17,7 @@ public struct SQLiteError: Error, CustomStringConvertible {
     public let message: String
 
     /// What the system said was wrong, such as `EPERM`, if it was a problem with a file.
-    internal let systemError: Int32?
+    private let systemError: Int32?
     /// The file that can't be used because it's protected.
     internal private(set) var protectedFile: URL?
     /// Whether it's because the connection was closed, which only happens when its store is destroyed.

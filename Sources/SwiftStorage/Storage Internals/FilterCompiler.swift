@@ -27,9 +27,9 @@ internal struct FilterCompiler {
         let bindings: Array<SQLiteValue>
     }
 
-    let schema: Schema
-    let root: TypeDescriptor
-    let table: StoredTable
+    private let schema: Schema
+    private let root: TypeDescriptor
+    private let table: StoredTable
 
     private var bindings = Array<SQLiteValue>()
     // one counter for the whole filter, so aliases in nested subqueries never collide

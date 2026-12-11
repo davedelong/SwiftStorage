@@ -12,9 +12,9 @@ internal struct ColumnType: Hashable {
     let storageType: TypeName
     /// Every integer is an INTEGER, so the table records which one with a named CHECK constraint, such as
     /// `CONSTRAINT Int8 CHECK ("x" BETWEEN -128 AND 127)`. That's how a change is noticed when a store is opened.
-    let integerType: IntegerType?
+    private let integerType: IntegerType?
     /// Likewise, `Float` and `Double` are both REAL.
-    let floatingPointType: FloatingPointType?
+    private let floatingPointType: FloatingPointType?
 
     init(_ storageType: TypeName) {
         self.storageType = storageType
@@ -29,9 +29,9 @@ internal struct ColumnType: Hashable {
     }
 
     static let integer = ColumnType(TypeName.integer)
-    static let real = ColumnType(TypeName.real)
+    private static let real = ColumnType(TypeName.real)
     static let text = ColumnType(TypeName.text)
-    static let blob = ColumnType(TypeName.blob)
+    private static let blob = ColumnType(TypeName.blob)
     
     /// The constraints that record this in the column named `name`.
     func constraints(for name: Name<Column>) -> Array<ColumnConstraint> {

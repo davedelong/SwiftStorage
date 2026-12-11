@@ -31,8 +31,8 @@ internal struct StoredRows: Sendable {
 /// Constructs values from the rows they were saved as, building each referenced value before the value that holds it.
 internal struct ValueBuilder {
 
-    let schema: Schema
-    let rows: StoredRows
+    private let schema: Schema
+    private let rows: StoredRows
 
     private var built = Dictionary<StoredRows.Key, Any>()
     /// Values being assembled, to catch rows that refer to each other in a cycle instead of recursing forever.

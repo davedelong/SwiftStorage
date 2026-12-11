@@ -10,8 +10,8 @@ import SQLiteSyntax
 /// Where a row is among everything a query asks for.
 internal struct QueryPosition: Sendable {
     /// What the row is sorted by.
-    let sort: Array<SQLiteValue>
-    let rowid: SQLiteValue
+    fileprivate let sort: Array<SQLiteValue>
+    fileprivate let rowid: SQLiteValue
 }
 
 /// Some of the values that a query asks for.

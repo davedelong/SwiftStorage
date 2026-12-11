@@ -76,8 +76,8 @@ internal struct ValueInserter {
         var rowsToDelete = Array<Array<SQLiteValue>>()
     }
 
-    let schema: Schema
-    let executor: any SQLExecutor
+    private let schema: Schema
+    private let executor: any SQLExecutor
 
     /// The values to write: the ones that were added, and the Identifiable ones they reference.
     private var items = Array<Item>()
@@ -491,7 +491,7 @@ internal struct ValueInserter {
 /// A value as it's stored. Two of these are only equal if writing one over the other would make no difference.
 private struct StoredForm: Hashable {
 
-    let value: SQLiteValue
+    private let value: SQLiteValue
 
     init(_ value: SQLiteValue) {
         // which is how SQLite stores NaN

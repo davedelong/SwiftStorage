@@ -11,9 +11,9 @@ import Synchronization
 /// A condition on values of `T`, built from `Projection`s and evaluated by the database.
 public struct Filter<T>: Sendable {
 
-    internal var node: FilterNode
+    internal private(set) var node: FilterNode
     /// What the closure that built the filter calls the value being filtered, if a closure built it.
-    internal var root: FilterRoot? = nil
+    internal private(set) var root: FilterRoot? = nil
 
     internal init(_ node: FilterNode) {
         self.node = node
@@ -179,7 +179,7 @@ internal struct FilterRoot: Hashable, Sendable {
 
     private static let nextID = Atomic<UInt64>(0)
 
-    let id: UInt64
+    private let id: UInt64
     let type: TypeDescriptor
 
     init(_ type: any Any.Type) {
@@ -191,8 +191,8 @@ internal struct FilterRoot: Hashable, Sendable {
 /// Steps followed from a root. No root means the innermost value: the element being tested, or the one being filtered.
 internal struct FilterPath: Sendable, RandomAccessCollection, ExpressibleByArrayLiteral {
 
-    var root: FilterRoot?
-    var components: Array<PathComponent>
+    let root: FilterRoot?
+    let components: Array<PathComponent>
 
     init(root: FilterRoot? = nil, _ components: Array<PathComponent>) {
         self.root = root
@@ -330,13 +330,13 @@ internal struct FilterAggregate: Sendable {
         case minimum, maximum, average
     }
 
-    var function: Function
-    var collection: FilterOperand
+    let function: Function
+    let collection: FilterOperand
     var element: FilterRoot?
     /// What's calculated for each element; nothing for `count`.
     var value: FilterOperand?
     /// Which elements are included.
-    var condition: FilterNode
+    let condition: FilterNode
 }
 
 internal enum RecordValue: Sendable {

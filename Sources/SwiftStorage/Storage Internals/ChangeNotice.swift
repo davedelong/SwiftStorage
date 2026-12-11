@@ -19,7 +19,7 @@ internal final class ChangeNotice: Sendable {
     private static let sender = UInt64.random(in: 1 ... .max)
 
     private struct Listener {
-        weak var notice: ChangeNotice?
+        weak let notice: ChangeNotice?
     }
     /// The notices in this process that are listening, by name.
     private static let listeners = Mutex<Dictionary<String, Array<Listener>>>([:])

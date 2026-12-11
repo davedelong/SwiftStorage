@@ -39,7 +39,7 @@ public struct Values<T>: RandomAccessCollection {
 @Observable
 internal final class LiveResults<T> {
 
-    var isCurrent = true
+    fileprivate private(set) var isCurrent = true
 
     @ObservationIgnored let rows: LiveRows
     /// By batch.

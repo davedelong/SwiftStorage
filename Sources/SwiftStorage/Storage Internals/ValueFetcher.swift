@@ -14,8 +14,8 @@ import SQLiteSyntax
 /// assembles values from those rows.
 internal struct ValueFetcher {
 
-    let schema: Schema
-    let executor: any SQLExecutor
+    private let schema: Schema
+    private let executor: any SQLExecutor
 
     /// Everything read so far.
     private(set) var rows = StoredRows()
