@@ -99,7 +99,9 @@ public final class ObservedQuery<T> {
     }
 
     private func restart() {
-        let runner = LiveQueryRunner(store, query: query, latest: isLoaded ? values.results.rows : nil)
+        // the stored values rather than the observable properties, so that whatever creates this (like a SwiftUI body)
+        // doesn't start observing it, and run again when its first results arrive
+        let runner = LiveQueryRunner(store, query: _query, latest: _isLoaded ? _values.results.rows : nil)
         observation.start(for: self, run: { await runner.run() }, receive: { query, result in query.receive(result) })
     }
 

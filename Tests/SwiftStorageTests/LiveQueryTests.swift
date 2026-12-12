@@ -99,6 +99,18 @@ struct LiveQueryTests {
     }
 
     @Test
+    func creatingOneDoesNotObserveIt() async throws {
+        // as a SwiftUI body that creates one would, which would otherwise run again when its first results arrive
+        let store = try await store()
+        let changes = ChangeCounter()
+        var people: ObservedQuery<LivePerson>?
+        changes.track { people = store.observeAll(LivePerson.self) }
+        try await store.settle()
+        #expect(people?.isLoaded == true)
+        #expect(changes.count == 0)
+    }
+
+    @Test
     func emptyResults() async throws {
         let store = try await store()
         let others = store.observeAll(LiveOther.self)
